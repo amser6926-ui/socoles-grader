@@ -16,6 +16,7 @@ import DoneIcon from '@mui/icons-material/Done';
 import type { AssignmentWithQuestions, Rubric, QuestionSubmissionAttempt, QuestionSubmissionDraft } from '@/lib/types';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { DEFAULT_GRADING_OPTIONS } from '@/lib/api';
+import { attemptsForReview } from '@/lib/grading';
 import { displayFeedback, formatNumber, m as ru, uiError } from '@/i18n';
 
 interface PlayerProps {
@@ -365,7 +366,18 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     const { attemptsSorted, selectedAttempt, attemptsLoading, attemptsError } = useMemo(() => {
         const qid = currentQuestion?.id || '';
         const state = historyMap[qid];
-        const attempts = state?.attempts ? [...state.attempts].sort((a, b) => a.attempt - b.attempt) : [];
+        const history = state?.attempts ? [...state.attempts] : [];
+        const draft = qid ? questionDrafts[qid] : undefined;
+        const saved = (isLocked || submitted) && draft && qid ? {
+            id: qsIdByQuestion[qid] || qid,
+            sql: draft.sql,
+            grade: draft.grade,
+            feedback: draft.feedback,
+            rubric: draft.rubric,
+            attempt: attemptMap[qid] || 0,
+            status: draft.grade != null ? 'Auto-graded' : 'Draft',
+        } : null;
+        const attempts = attemptsForReview(history, saved);
         const idx = Math.min(Math.max(0, attemptTab), Math.max(0, attempts.length - 1));
         return {
             attemptsSorted: attempts,
@@ -373,7 +385,82 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
             attemptsLoading: !!state?.loading,
             attemptsError: state?.error,
         };
-    }, [historyMap, currentQuestion?.id, attemptTab]);
+    }, [historyMap, currentQuestion?.id, attemptTab, questionDrafts, isLocked, submitted, qsIdByQuestion, attemptMap]);
+
+    async function runServerGrade() {
+        if (!currentQuestion) return;
+        const attempt = (attemptMap[currentQuestion.id] || 0) + 1;
+        const absentRubric = { syntax: 0, semantics: 0, results: 0, absent: { syntax: true, semantics: true, results: true } } as Rubric;
+        setGrading(true);
+        try {
+            let gradeResult: { grade: number | null; feedback: string[]; rubric: Rubric } | null = null;
+            let succeeded = false;
+            const fetchWithTimeout = async (url: string, options: RequestInit, timeoutMs: number) => {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), timeoutMs);
+                try { return await authFetch(url, { ...options, signal: controller.signal }); }
+                finally { clearTimeout(timer); }
+            };
+            try {
+                // The server loads model SQL and init SQL. The browser must not send them.
+                const resp = await fetchWithTimeout('/api/student-grade', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ questionId: currentQuestion.id, sql, attempt }),
+                }, 20000);
+                const data = await resp.json().catch(() => null) as { grade?: unknown; feedback?: unknown; rubric?: { syntax?: unknown; semantics?: unknown; results?: unknown }; error?: unknown } | null;
+                if (!resp.ok) {
+                    const msg = data && typeof data.error === 'string' && data.error.trim() ? data.error.trim() : `Grader error (${resp.status})`;
+                    gradeResult = { grade: null, feedback: [msg], rubric: absentRubric };
+                } else {
+                    const g = Number(data?.grade);
+                    const fb = Array.isArray(data?.feedback) ? data.feedback.map((item) => String(item)) : [];
+                    const r = data?.rubric;
+                    let rb: Rubric = absentRubric;
+                    if (r && typeof r === 'object') {
+                        rb = {
+                            syntax: typeof r.syntax === 'number' ? r.syntax : null,
+                            semantics: typeof r.semantics === 'number' ? r.semantics : null,
+                            results: typeof r.results === 'number' ? r.results : null,
+                            absent: {
+                                syntax: typeof r.syntax !== 'number',
+                                semantics: typeof r.semantics !== 'number',
+                                results: typeof r.results !== 'number',
+                            },
+                        } as Rubric;
+                    }
+                    if (Number.isFinite(g)) {
+                        gradeResult = { grade: g, feedback: fb, rubric: rb };
+                        succeeded = true;
+                    } else {
+                        gradeResult = { grade: null, feedback: fb.length ? fb : ['The grader returned no score.'], rubric: absentRubric };
+                    }
+                }
+            } catch {
+                gradeResult = { grade: 0, feedback: ['Autograder unavailable or timed out.'], rubric: absentRubric };
+            }
+            const finalResult = gradeResult as { grade: number | null; feedback: string[]; rubric: Rubric };
+            const failedText = String(finalResult.feedback?.[0] || '');
+            const timedOut = failedText.includes('unavailable or timed out');
+            setGrade(typeof finalResult.grade === 'number' ? finalResult.grade : null);
+            setFeedback(finalResult.feedback);
+            setRubric(finalResult.rubric);
+            if (succeeded) setAttemptMap(m => ({ ...m, [currentQuestion.id]: attempt }));
+            // A grader failure is shown in the panel and is not stored as a zero score.
+            if (succeeded || timedOut) {
+                await persistQuestionSubmission({
+                    question: currentQuestion,
+                    sqlText: sql,
+                    gradeVal: typeof finalResult.grade === 'number' ? finalResult.grade : 0,
+                    feedbackVals: finalResult.feedback,
+                    rubricVal: finalResult.rubric,
+                    status: 'Auto-graded',
+                    incrementAttempt: succeeded,
+                });
+                if (succeeded) await loadHistoryFor(currentQuestion.id);
+            }
+        } finally { setGrading(false); }
+    }
 
     async function runGrade() {
         if (!currentQuestion || isLocked) return;
@@ -381,6 +468,10 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
         if ((Number(attemptsAllowed) || 0) <= 1) return;
         // Also block if no attempts left
         if (attemptsLeft <= 0) return;
+        if (!previewMode) {
+            await runServerGrade();
+            return;
+        }
         setGrading(true);
         try {
             // Fetch freshest details for modelQueries & assignment initSql

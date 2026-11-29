@@ -3,6 +3,7 @@ import { initSchema, query, withCourseContext, withInstructorContext } from '@/l
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 import { GradeSubmissionRequest, GradeSubmissionResponse, PerQuestionGradeResult, QuestionRubric } from '@/lib/types';
 import { questionIdsForGrading } from '@/lib/drawAccess';
+import { feedbackForFailedGrade, graderErrorMessage, referenceQueries, studentGraderPayload } from '@/lib/grading';
 
 let initialized = false;
 async function ensureInit() { if (!initialized) { await initSchema(); initialized = true; } }
@@ -81,56 +82,38 @@ async function gradeSubmissionCore(instructorId: string, submissionId: string, c
                 continue;
             }
 
-            // Prepare grader payload
-            const modelQueries: string[] = (Array.isArray(q.model_queries) && q.model_queries.length > 0)
-                ? q.model_queries as string[]
-                : ((q.model_sql && String(q.model_sql).trim()) ? [q.model_sql] : []);
-            const initSql: string = q.init_sql || '';
+            // Model and init SQL come from the question row, never from the client.
+            const modelQueries = referenceQueries(q.model_queries, q.model_sql);
 
             let gradeVal: number | null = null;
             let feedback: string[] = [];
             let status: string = 'Auto-graded';
             let error: string | undefined;
 
-            try {
-                // Determine grading parameters per question
-                const useDefault = q.use_default_grading !== false; // default true
-                const base: Record<string, unknown> = {
-                    syntaxSensitivity: '3',
-                    semanticsSensitivity: '8',
-                    resultsSensitivity: '3',
-                    evaluationPriority: '5',
-                    textEditDistance: '4',
-                    treeEditDistance: '4',
-                    checkOrder: false,
-                    autoDB: false,
-                    numberOfDBs: '0',
-                    dbName: '',
-                    use_postgresql: true,
-                };
-                const rawOpts = (!useDefault && q.grading_options && typeof q.grading_options === 'object') ? q.grading_options : {};
-                const merged: Record<string, unknown> = { ...base, ...rawOpts };
-                const toInt = (v: unknown, d: number) => { const n = parseInt(String(v ?? '').trim(), 10); return Number.isFinite(n) ? n : d; };
-                const payload = {
-                    sql_data: initSql,
-                    sql_create_data: initSql,
-                    queries: [[encodeURIComponent(submission.student), (qs.attempt || 0) + 1, '1', qs.sql]],
-                    model_queries: modelQueries,
-                    syntax: toInt(merged.syntaxSensitivity, 3),
-                    semantics: toInt(merged.semanticsSensitivity, 8),
-                    results: toInt(merged.resultsSensitivity, 3),
-                    prop_order: toInt(merged.evaluationPriority, 5),
-                    edit_dist: toInt(merged.textEditDistance, 4),
-                    tree_dist: toInt(merged.treeEditDistance, 4),
-                    check_order: (merged as any).checkOrder ? 1 : 0,
-                    auto_db: (merged as any).autoDB ? 1 : 0,
-                    num_db: toInt(merged.numberOfDBs, 0),
-                    dbname: (merged as any).dbName?.toString() || '',
-                    use_postgresql: !!(merged as any).use_postgresql,
-                };
+            if (!modelQueries.length) {
+                anyErrors = true;
+                status = 'Needs review';
+                error = 'This question has no model query.';
+                feedback = feedbackForFailedGrade([], error);
+            } else try {
+                const payload = studentGraderPayload({
+                    studentLabel: submission.student,
+                    attempt: (qs.attempt || 0) + 1,
+                    sql: qs.sql,
+                    question: {
+                        modelSql: q.model_sql,
+                        modelQueries: q.model_queries,
+                        initSql: q.init_sql,
+                        useDefaultGrading: q.use_default_grading,
+                        gradingOptions: q.grading_options,
+                    },
+                });
                 // Apply a server-side timeout of 25s per question
                 const resp = await fetchWithTimeout(`${API_BASE}${GRADE_PATH}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }, 25000);
-                if (!resp.ok) throw new Error(`Grader error (${resp.status})`);
+                if (!resp.ok) {
+                    const text = await resp.text().catch(() => '');
+                    throw new Error(graderErrorMessage(resp.status, text));
+                }
                 let g: number | null = null; let fb: string[] = []; rb = null;
                 try {
                     const data: unknown = await resp.json();
@@ -169,15 +152,16 @@ async function gradeSubmissionCore(instructorId: string, submissionId: string, c
                 if (g === null) {
                     anyErrors = true;
                     status = 'Needs review';
+                    if (!fb.length) fb = feedbackForFailedGrade([], 'The grader returned no score.');
+                    error = error || 'The grader returned no score.';
                 }
                 gradeVal = g;
                 feedback = fb;
             } catch (e: unknown) {
                 anyErrors = true;
                 status = 'Needs review';
-                const msg = e instanceof Error ? e.message : 'Auto-grading failed';
-                // propagate error message into per-question entry
-                // but continue to persist status
+                error = e instanceof Error ? e.message : 'Auto-grading failed';
+                feedback = feedbackForFailedGrade(feedback, error);
             }
 
             // Persist result back into question_submissions 
@@ -196,7 +180,7 @@ async function gradeSubmissionCore(instructorId: string, submissionId: string, c
                 status = 'Needs review';
             }
 
-            perQuestion.push({ questionId: q.id, id: qs.id, title, grade: gradeVal, status });
+            perQuestion.push({ questionId: q.id, id: qs.id, title, grade: gradeVal, status, error });
         }
 
         // Compute overall grade as SUM of numeric per-question results

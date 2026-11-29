@@ -8,6 +8,10 @@ export async function POST(req: NextRequest) {
         const path = process.env.NEXT_PUBLIC_SOCOLES_GRADE_PATH || '/grade-queries';
         const url = `${base}${path}`;
         const payload = await req.json();
+        // An empty reference list makes the C++ grader throw on a worker thread and exit.
+        if (payload && typeof payload === 'object' && Array.isArray((payload as { model_queries?: unknown }).model_queries) && (payload as { model_queries: unknown[] }).model_queries.length === 0) {
+            return NextResponse.json({ error: 'Missing model queries' }, { status: 400 });
+        }
 
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 25000);

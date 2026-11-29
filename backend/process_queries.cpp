@@ -91,21 +91,34 @@ ProcessQueries::ProcessQueries(std::vector<ModelQuery> &model_queries, std::vect
     pool.wait_until_empty();
     std::cout << "Syntax analysis finished" << std::endl;
 
-    // Results analysis
+    // Results analysis. model_queries.at(0) throws std::out_of_range when the
+    // reference list is empty, and that throw used to run on a worker thread.
     std::cout << "Results analysis started..." << std::endl;
-    for (size_t i = 0; i < student_queries.size(); i++)
+    if (model_queries.empty())
     {
-        StudentQuery *student_query = &student_queries.at(i);
-        int sz = student_queries.size();
+        std::cerr << "Results analysis skipped: no model queries" << std::endl;
+        for (size_t i = 0; i < student_queries.size(); i++)
+        {
+            student_queries.at(i).set_results_outcome(Grader::property_state::INCORRECT);
+            student_queries.at(i).add_feedback(" RESULTS: No model query was provided. ");
+        }
+    }
+    else
+    {
+        for (size_t i = 0; i < student_queries.size(); i++)
+        {
+            StudentQuery *student_query = &student_queries.at(i);
+            int sz = student_queries.size();
 
-        pool.enqueue([student_query, i, &admin, &model_queries, &cout_mutex, &sz]()
-                     {
-            {
-                std::lock_guard<std::mutex> lock(cout_mutex);
-                std::cout << "Results: Processing student query " << i + 1 << " of " << sz << std::endl;
-            }
+            pool.enqueue([student_query, i, &admin, &model_queries, &cout_mutex, &sz]()
+                         {
+                {
+                    std::lock_guard<std::mutex> lock(cout_mutex);
+                    std::cout << "Results: Processing student query " << i + 1 << " of " << sz << std::endl;
+                }
 
-            analyze_results(student_query, admin, model_queries.at(0).get_output()); });
+                analyze_results(student_query, admin, model_queries.at(0).get_output()); });
+        }
     }
 
     // Wait for tasks to complete

@@ -1,5 +1,7 @@
 #include "thread_pool.h"
 
+#include <iostream>
+
 ThreadPool::ThreadPool(size_t num_threads)
 {
     //if we use all the threads the pc becomes slow 
@@ -23,7 +25,19 @@ ThreadPool::ThreadPool(size_t num_threads)
                     active_tasks_++; // Increment active tasks
                 }
 
-                task(); // Execute the task
+                // An exception leaving this thread calls std::terminate and kills the grader.
+                try
+                {
+                    task();
+                }
+                catch (const std::exception &e)
+                {
+                    std::cerr << "Grading worker failed: " << e.what() << std::endl;
+                }
+                catch (...)
+                {
+                    std::cerr << "Grading worker failed" << std::endl;
+                }
 
                 {
                     std::unique_lock<std::mutex> lock(queue_mutex_);

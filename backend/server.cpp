@@ -243,6 +243,14 @@ int main()
                                                                                                              model_queries.push_back(model_query);
                                                                                                          }
 
+                                                                                                         // An empty reference list used to throw inside a worker and abort the process.
+                                                                                                         if (model_queries.empty())
+                                                                                                         {
+                                                                                                             res.code = 400;
+                                                                                                             res.write("Missing model queries");
+                                                                                                             return res;
+                                                                                                         }
+
                                                                                                          // **Extract Student Queries** we only care about Org Defined ID, Attempt #, Q # and Answer
                                                                                                          // Expected JSON structure:
                                                                                                          /*

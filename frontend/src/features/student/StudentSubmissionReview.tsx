@@ -14,6 +14,7 @@ import { formatDateTimeDDMMYYYYHHmm } from '@/lib/format';
 import type { AssignmentWithQuestions, QuestionSubmissionAttempt } from '@/lib/types';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { m as ru } from '@/i18n';
+import { attemptsForReview } from '@/lib/grading';
 
 interface ReviewProps {
     assignmentId: string | null;
@@ -105,7 +106,8 @@ export default function StudentSubmissionReview({ assignmentId, onClose }: Revie
                 if (!qsId) throw new Error(ru.reviewStudent.missingQuestion);
                 const histRes = await authFetch(`/api/question-submissions?historyOf=${qsId}`);
                 if (!histRes.ok) throw new Error(ru.reviewStudent.historyError);
-                const attempts: QuestionSubmissionAttempt[] = await histRes.json();
+                const history: QuestionSubmissionAttempt[] = await histRes.json();
+                const attempts = attemptsForReview(Array.isArray(history) ? history : [], qs);
                 setHistoryMap(m => ({ ...m, [qid]: { loading: false, attempts } }));
                 setAttemptTab(attempts.length ? attempts.length - 1 : 0);
             } catch (e: any) {

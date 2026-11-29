@@ -14,6 +14,7 @@ import type { AssignmentWithQuestions, QuestionSubmission, QuestionSubmissionAtt
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useRosterMap } from '@/lib/useRosterMap';
 import { m as ru, uiError, formatDateTimeDDMMYYYYHHmm } from '@/i18n';
+import { attemptsForReview } from '@/lib/grading';
 
 interface Props {
     assignmentId: string | null;
@@ -105,7 +106,20 @@ export default function InstructorSubmissionPlayer({ assignmentId, submission, o
             try {
                 const res = await authFetch(`/api/question-submissions?historyOf=${q.id}`);
                 if (!res.ok) throw new Error('Failed to load history');
-                const attempts: QuestionSubmissionAttempt[] = await res.json();
+                const history: QuestionSubmissionAttempt[] = await res.json();
+                const attempts = attemptsForReview(Array.isArray(history) ? history : [], {
+                    id: q.id,
+                    sql: q.sql,
+                    grade: q.grade,
+                    feedback: q.feedback,
+                    rubric: q.rubric,
+                    status: q.status,
+                    attempt: q.attempt,
+                    submissionId: q.submissionId,
+                    assignmentId: q.assignmentId,
+                    questionId: q.questionId,
+                    student: q.student,
+                });
                 setHistoryMap(m => ({ ...m, [qid]: { loading: false, attempts } }));
                 // default to final attempt on initial load
                 setAttemptTab(attempts.length ? attempts.length - 1 : 0);

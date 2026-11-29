@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { initSchema, query, withCourseContext, withInstructorContext } from '@/lib/db';
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 import { studentMayUseQuestion } from '@/lib/drawAccess';
+import { redactQuestionForStudent } from '@/lib/grading';
 
 let initialized = false;
 async function ensureInit() { if (!initialized) { await initSchema(); initialized = true; } }
@@ -31,12 +32,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         if (payload.role === 'student') {
             const allowed = await run(() => studentMayUseQuestion(String(payload.email || ''), id));
             if (!allowed) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-            const row = { ...(rows[0] as Record<string, unknown>) };
-            delete row.modelSql;
-            delete row.modelQueries;
-            delete row.initSql;
-            delete row.gradingOptions;
-            return NextResponse.json(row);
+            return NextResponse.json(redactQuestionForStudent(rows[0] as Record<string, unknown>));
         }
         return NextResponse.json(rows[0]);
     } catch (e: unknown) {

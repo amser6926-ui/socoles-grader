@@ -73,6 +73,7 @@ const FEEDBACK_EXACT: Record<string, string> = {
     'Autograder unavailable or timed out.': 'Автопроверка недоступна или превышено время ожидания.',
     'Autograder request failed.': 'Не удалось запросить автопроверку.',
     'RESULTS: Correct! Well done.': 'РЕЗУЛЬТАТ: верно. Отличная работа.',
+    'RESULTS: No model query was provided.': 'РЕЗУЛЬТАТ: эталонный запрос не задан.',
     'RESULTS: Not correct! Though, the correct results are contained within the query results,  they were not correctly filtered.': 'РЕЗУЛЬТАТ: неверно. Нужные строки есть в ответе, но они отфильтрованы неправильно.',
     'RESULTS: The output of the query is not correct.': 'РЕЗУЛЬТАТ: вывод запроса неверен.',
     'SYNTAX: Correct! Well done.': 'СИНТАКСИС: верно. Отличная работа.',
@@ -110,6 +111,9 @@ const FEEDBACK_EXACT: Record<string, string> = {
     'Check the HAVING clause to make sure the conditions applied to the grouped data are correct.': 'Проверьте HAVING: условия для сгруппированных данных должны быть верными.',
     'Adjust the ORDER BY clause to sort the results as specified.': 'Поправьте ORDER BY, чтобы сортировка совпала с условием.',
     'No answer provided': 'Ответ не дан',
+    'This question has no model query.': 'У вопроса нет эталонного запроса.',
+    'The grader returned no score.': 'Автопроверка не вернула оценку.',
+    'Missing model queries': 'Не передан эталонный запрос',
 };
 
 function normalizeFeedback(text: string) {
@@ -185,6 +189,12 @@ export function displayFeedback(text: string): string {
 
     match = trimmed.match(/^Autograder request failed: ([\s\S]+)$/);
     if (match) return `Не удалось запросить автопроверку: ${displayFeedback(match[1])}`;
+
+    match = trimmed.match(/^Grader error \((\d+)\): ([\s\S]+)$/);
+    if (match) return `Ошибка автопроверки (${match[1]}): ${match[2]}`;
+
+    match = trimmed.match(/^Grader error \((\d+)\)$/);
+    if (match) return `Ошибка автопроверки (${match[1]})`;
 
     return text;
 }
