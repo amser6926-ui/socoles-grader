@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { initSchema, query, withCourseContext, withInstructorContext } from '@/lib/db';
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 import { studentMayUseQuestion } from '@/lib/drawAccess';
+import { activeStudentIdentity } from '@/lib/rosterAccess';
 import { redactQuestionForStudent } from '@/lib/grading';
 
 let initialized = false;
@@ -23,14 +24,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
             : withInstructorContext(instructorId, fn);
         const { id } = await params;
         if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
-        const { rows } = await run(() => query(`SELECT q.id, q.title, q.difficulty, q.status,
+        const { rows } = await run(() => query(`SELECT q.id, q.title, q.difficulty, q.status, q.topic,
                 (SELECT COUNT(DISTINCT qs.student)::int FROM question_submissions qs WHERE qs.question_id = q.id AND qs.owner_id = current_setting('app.current_instructor')::uuid AND qs.grade IS NOT NULL AND ((q.max_points > 0 AND qs.grade >= q.max_points * 0.999) OR qs.status='Auto-graded')) AS attempts,
                 q.max_points as "maxPoints", q.dataset, q.prompt, q.model_sql as "modelSql", q.hints, q.model_queries as "modelQueries", q.init_sql as "initSql",
                 q.use_default_grading as "useDefaultGrading", q.grading_options as "gradingOptions"
             FROM questions q WHERE q.id=$1 AND q.owner_id = current_setting('app.current_instructor')::uuid LIMIT 1`, [id]));
         if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
         if (payload.role === 'student') {
-            const allowed = await run(() => studentMayUseQuestion(String(payload.email || ''), id));
+            const identity = await run(() => activeStudentIdentity(payload));
+            if (!identity) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+            const allowed = await run(() => studentMayUseQuestion(identity.keys, id));
             if (!allowed) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
             return NextResponse.json(redactQuestionForStudent(rows[0] as Record<string, unknown>));
         }

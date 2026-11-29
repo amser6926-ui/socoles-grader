@@ -1,7 +1,9 @@
 {
     "realm": "socoles",
+    "displayName": "SAQML test",
+    "displayNameHtml": "SAQML test",
     "enabled": true,
-    "registrationAllowed": true,
+    "registrationAllowed": false,
     "loginWithEmailAllowed": true,
     "resetPasswordAllowed": true,
     "internationalizationEnabled": true,
@@ -11,7 +13,7 @@
     "clients": [
         {
             "clientId": "socoles-frontend",
-            "name": "SOCOLES Frontend",
+            "name": "SAQML test",
             "protocol": "openid-connect",
             "publicClient": false,
             "secret": "change-me",
@@ -26,7 +28,7 @@
                 "http://127.0.0.1:3000"
             ],
             "attributes": {
-                "post.logout.redirect.uris": "http://localhost:3000/\nhttp://127.0.0.1:3000/"
+                "post.logout.redirect.uris": "http://localhost:3000/\nhttp://localhost:3000\nhttp://127.0.0.1:3000/\nhttp://127.0.0.1:3000"
             }
         }
     ]

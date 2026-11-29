@@ -17,6 +17,8 @@ export interface JwtPayload {
     email: string;
     name: string;
     role: JwtRole;
+    /** Login key for students. Older tokens only have email. */
+    personalNumber?: string;
     // when role=student, include owning instructor id
     instructorId?: string;
     // when role=student, include course context (optional; falls back to instructor default)
@@ -56,11 +58,11 @@ export function signJwt(payload: Omit<JwtPayload, 'iat' | 'exp'>, opts?: { expir
  * In short: it makes a student “login ticket” with the extra context the app needs.
  */
 export function signStudentJwt(
-    args: { rosterId: string; instructorId: string; courseId?: string; email: string; name: string },
+    args: { rosterId: string; instructorId: string; courseId?: string; email: string; name: string; personalNumber?: string },
     opts?: { expiresInSec?: number }
 ) {
-    const { rosterId, instructorId, courseId, email, name } = args;
-    return signJwt({ sub: rosterId, instructorId, courseId, email, name, role: 'student' }, opts);
+    const { rosterId, instructorId, courseId, email, name, personalNumber } = args;
+    return signJwt({ sub: rosterId, instructorId, courseId, email, name, personalNumber: personalNumber || undefined, role: 'student' }, opts);
 }
 
 /**

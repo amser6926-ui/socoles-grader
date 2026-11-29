@@ -262,7 +262,7 @@ export default function AppShell() {
             }}>
                 <Toolbar />
                 <Box sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                    <Box component="img" src="/icons/socoles-logo.svg" alt={m.brand.logoAlt} sx={{ height: 40, width: 'auto', display: 'block' }} />
+                    <Box component="img" src="/icons/postgresql-elephant.png" alt={m.brand.logoAlt} title={m.brand.tagline} sx={{ height: 40, width: 'auto', display: 'block' }} />
                     <Box>
                         <Typography fontWeight={600}>{m.brand.name}</Typography>
                         <Typography variant="caption" color="text.secondary">{m.brand.tagline}</Typography>

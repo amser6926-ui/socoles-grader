@@ -61,6 +61,7 @@ import RubricBars from '@/components/RubricBars';
 import FeedbackList from '@/components/FeedbackList';
 import GradeDisplay from '@/components/GradeDisplay';
 import { difficultyLabel, formatDue, m as ru, protocolLabel, uiError } from '@/i18n';
+import { groupQuestionsByTopic, QUESTION_TOPICS } from '@/lib/questionTopics';
 
 /** Bank table moved above component to avoid any transient name resolution issues */
 function BankTable({ rows = [] as Question[], loading, onEdit, selectedId, onSelect, onAssign, onDelete }: { rows?: Question[]; loading: boolean; onEdit: (id: string) => void; selectedId?: string | null; onSelect?: (id: string) => void; onAssign?: (id: string) => void; onDelete?: (id: string) => void }) {
@@ -77,13 +78,12 @@ function BankTable({ rows = [] as Question[], loading, onEdit, selectedId, onSel
             {!safeRows.length && !loading && (
                 <Typography variant='body2' color='text.secondary' sx={{ p: 1, whiteSpace: 'normal' }}>{ru.questions.none}</Typography>
             )}
-            <Box sx={{
-                display: 'grid',
-                gap: 1.25,
-                gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(2, 1fr)' },
-                opacity: loading ? 0.5 : 1,
-            }}>
-                {safeRows.map(q => (
+            <Box sx={{ display: 'grid', gap: 2, opacity: loading ? 0.5 : 1 }}>
+                {groupQuestionsByTopic(safeRows).map((group) => (
+                    <Box key={group.topic || 'none'}>
+                        <Typography variant='subtitle2' sx={{ mb: 1 }}>{group.topic || ru.questions.topicNone}</Typography>
+                        <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(2, 1fr)' } }}>
+                {group.items.map(q => (
                     <QuestionCard
                         key={q.id}
                         id={q.id}
@@ -97,6 +97,9 @@ function BankTable({ rows = [] as Question[], loading, onEdit, selectedId, onSel
                         onSelect={onSelect}
                         onMenu={handleOpen}
                     />
+                ))}
+                        </Box>
+                    </Box>
                 ))}
             </Box>
             <Menu
@@ -164,6 +167,7 @@ export default function QuestionManager() {
     const [difficulty, setDifficulty] = useState('Intermediate');
     const [dataset, setDataset] = useState('Library');
     const [title, setTitle] = useState('');
+    const [topic, setTopic] = useState('');
     const [maxPoints, setMaxPoints] = useState(15);
     const [prompt, setPrompt] = useState('');
     const [modelSql, setModelSql] = useState('');
@@ -390,6 +394,7 @@ export default function QuestionManager() {
 
     function resetForm() {
         setTitle('');
+        setTopic('');
         setDifficulty('Intermediate');
         setDataset('Library');
         setMaxPoints(15);
@@ -440,6 +445,7 @@ export default function QuestionManager() {
         setSaving(true); setError(null);
         const payload: NewQuestionPayload & { id?: string; useDefaultGrading?: boolean; gradingOptions?: GradingOptionsType } = {
             title: title.trim(),
+            topic: topic || null,
             difficulty,
             maxPoints: Number(maxPoints) || 0,
             dataset,
@@ -477,6 +483,7 @@ export default function QuestionManager() {
             const q = await res.json();
             setEditingId(q.id);
             setTitle(q.title || '');
+            setTopic(q.topic || '');
             setDifficulty(q.difficulty || 'Intermediate');
             setDataset(q.dataset || 'Library');
             setMaxPoints(q.maxPoints || 0);
@@ -666,6 +673,10 @@ export default function QuestionManager() {
                         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: 'repeat(2,1fr)', xs: '1fr' } }}>
                             <Box>
                                 <TextField label={ru.common.title} placeholder={ru.questions.titlePh} variant="outlined" fullWidth value={title} onChange={(e) => setTitle(e.target.value)} />
+                                <TextField select label={ru.questions.topic} helperText={ru.questions.topicHelp} value={topic} onChange={(e) => setTopic(e.target.value)} variant="outlined" fullWidth sx={{ mt: 2 }}>
+                                    <MenuItem value="">{ru.questions.topicNone}</MenuItem>
+                                    {QUESTION_TOPICS.map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
+                                </TextField>
                             </Box>
                             <Box>
                                 <TextField label={ru.common.difficulty} value={difficulty} onChange={(e) => setDifficulty(e.target.value)} select variant="outlined" fullWidth>

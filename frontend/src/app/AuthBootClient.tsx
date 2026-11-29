@@ -17,8 +17,8 @@ export function AuthBootClient({ children }: { children: React.ReactNode }) {
             const sraw = localStorage.getItem('sqlgrader.student');
             if (sraw) {
                 const parsed = JSON.parse(sraw);
-                if (parsed?.token && parsed?.email) {
-                    return { name: parsed.name || parsed.email, email: parsed.email, role: 'student', token: parsed.token, instructorId: parsed.instructorId };
+                if (parsed?.token && (parsed?.personalNumber || parsed?.name || parsed?.email)) {
+                    return { name: parsed.name || parsed.personalNumber || parsed.email, role: 'student', token: parsed.token, instructorId: parsed.instructorId };
                 }
             }
         } catch { }

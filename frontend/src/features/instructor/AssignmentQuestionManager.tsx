@@ -109,7 +109,7 @@ export default function AssignmentQuestionManager() {
             points: Number(points) || 0,
             due: due || '',
             tags: tags.split(',').map(t => t.trim()).filter(Boolean),
-            attemptsAllowed: Math.max(1, Math.floor(Number(attemptsAllowed) || 1)),
+            attemptsAllowed: Number.isFinite(Number(attemptsAllowed)) ? Math.max(0, Math.floor(Number(attemptsAllowed))) : 3,
             published,
         };
         if (!payload.title) { setError(ru.assignments.titleRequired); setCreating(false); return; }
@@ -168,7 +168,7 @@ export default function AssignmentQuestionManager() {
                     due: due || '',
                     difficulty: difficulty || 'Beginner',
                     tags: tags.split(',').map(t => t.trim()).filter(Boolean),
-                    attemptsAllowed: Math.max(1, Math.floor(Number(attemptsAllowed) || 1)),
+                    attemptsAllowed: Number.isFinite(Number(attemptsAllowed)) ? Math.max(0, Math.floor(Number(attemptsAllowed))) : 3,
                     published,
                     drawCount: drawEnabled ? 5 : null,
                 })
@@ -314,7 +314,8 @@ export default function AssignmentQuestionManager() {
                             <TextField label={ru.common.points} type='number' value={points} onChange={e => setPoints(Number(e.target.value || 0))} variant='outlined' size='small' />
                             <DatePicker label={ru.assignments.dueHelp} value={dueDayjs} onChange={(v: Dayjs | null) => setDue(v ? v.format('DD-MM-YYYY') : '')} format='DD-MM-YYYY' slotProps={{ textField: { size: 'small', variant: 'outlined', placeholder: '31-12-2025' } }} />
                             <TextField label={ru.assignments.tags} value={tags} onChange={e => setTags(e.target.value)} variant='outlined' size='small' />
-                            <TextField label={ru.assignments.attemptsAllowed} type='number' value={attemptsAllowed} onChange={e => setAttemptsAllowed(Math.max(1, Math.floor(Number(e.target.value) || 1)))} variant='outlined' size='small' inputProps={{ min: 1, step: 1 }} />
+                            <TextField label={ru.assignments.attemptsAllowed} type='number' value={attemptsAllowed} onChange={e => setAttemptsAllowed(Math.max(0, Math.floor(Number(e.target.value) || 0)))} variant='outlined' size='small' disabled={attemptsAllowed <= 0} inputProps={{ min: 0, step: 1 }} helperText={ru.assignments.attemptsHelp} />
+                            <FormControlLabel control={<Switch checked={attemptsAllowed <= 0} onChange={(_, v) => setAttemptsAllowed(v ? 0 : 1)} size='small' />} label={ru.assignments.unlimited} sx={{ alignSelf: 'center' }} />
                         </Box>
                         <FormControlLabel
                             control={<Switch checked={published} onChange={(_, v) => setPublished(v)} size='small' />}

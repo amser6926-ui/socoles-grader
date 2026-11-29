@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { Box, Button, Chip, Snackbar, Alert, Table, TableBody, TableCell, TableHead, TableRow, TextField, Stack, IconButton, Tooltip, Typography, Switch, FormControlLabel } from '@mui/material';
+import { Box, Button, Chip, Snackbar, Alert, Table, TableBody, TableCell, TableHead, TableRow, TextField, Stack, IconButton, Tooltip, Typography, Switch, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
+import EditIcon from '@mui/icons-material/Edit';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
@@ -22,9 +23,12 @@ export default function ClassRoster() {
     const [note, setNote] = useState<string>('');
     const [err, setErr] = useState<string>('');
 
-    // manual add form
-    const [name, setName] = useState('');
-    const [email, setEmail] = useState('');
+    const [lastName, setLastName] = useState('');
+    const [firstName, setFirstName] = useState('');
+    const [patronymic, setPatronymic] = useState('');
+    const [personalNumber, setPersonalNumber] = useState('');
+    const [groupNumber, setGroupNumber] = useState('');
+    const [editRow, setEditRow] = useState<RosterEntry | null>(null);
     // hidden file input ref for import CSV
     const inputRef = useRef<HTMLInputElement | null>(null);
     const [search, setSearch] = useState('');
@@ -38,7 +42,7 @@ export default function ClassRoster() {
         // Optionally include Removed entries based on toggle
         const base = showRemoved ? rows : rows.filter(r => r.status !== 'Removed');
         if (!q) return base;
-        return base.filter(r => (r.name || '').toLowerCase().includes(q) || (r.email || '').toLowerCase().includes(q));
+        return base.filter(r => [r.name, r.lastName, r.firstName, r.patronymic, r.personalNumber, r.groupNumber].some(v => (v || '').toLowerCase().includes(q)));
     }, [rows, search, showRemoved]);
 
     async function load() {
@@ -100,19 +104,15 @@ export default function ClassRoster() {
     }, []);
 
     async function addOne() {
-        if (!name.trim() || !email.trim()) { setErr(ru.roster.nameEmailRequired); return; }
-        // Prevent adding duplicate emails (case-insensitive)
-        const emailNorm = email.trim().toLowerCase();
-        // Ignore Removed entries when checking duplicates; re-add will revive them
-        const exists = rows.some(r => r.status !== 'Removed' && (r.email || '').toLowerCase() === emailNorm);
-        if (exists) { setErr(ru.roster.emailExists); return; }
+        if (!lastName.trim() || !firstName.trim() || !personalNumber.trim() || !groupNumber.trim()) { setErr(ru.roster.requiredFields); return; }
         try {
             setBusy(true);
-            // New manual additions start as Pending; they become Invited only after creating an invite
-            const res = await authFetch('/api/roster', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim(), email: email.trim(), status: 'Pending' }) });
+            const res = await authFetch('/api/roster', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lastName: lastName.trim(), firstName: firstName.trim(), patronymic: patronymic.trim(), personalNumber: personalNumber.trim(), groupNumber: groupNumber.trim() }) });
             const data = await res.json();
-            if (Array.isArray(data) && data.length) setRows((r) => [...data, ...r]); else if (data?.id) setRows((r) => [data, ...r]);
-            setName(''); setEmail(''); setNote(ru.roster.added);
+            if (!res.ok) throw new Error(data?.error || 'Failed');
+            setLastName(''); setFirstName(''); setPatronymic(''); setPersonalNumber(''); setGroupNumber('');
+            setNote(ru.roster.added);
+            await load();
         } catch (e: any) { setErr(uiError(e, ru.errors.addRoster)); } finally { setBusy(false); }
     }
 
@@ -124,66 +124,81 @@ export default function ClassRoster() {
         } catch (e: any) { setErr(uiError(e, ru.errors.deleteRoster)); } finally { setBusy(false); }
     }
 
-    async function onCsv(evt: React.ChangeEvent<HTMLInputElement>) {
+    async function onTxt(evt: React.ChangeEvent<HTMLInputElement>) {
         const file = evt.target.files?.[0];
         if (!file) return;
         setBusy(true);
         setErr('');
-        Papa.parse(file, {
-            header: true,
-            skipEmptyLines: true,
-            complete: async (results: { data: Array<Record<string, unknown>> }) => {
-                try {
-                    const parsed = (results.data || [])
-                        .map((r) => ({ name: String((r as any).name || (r as any).Name || '').trim(), email: String((r as any).email || (r as any).Email || '').trim().toLowerCase() }))
-                        .filter((r) => r.name && r.email);
-                    if (!parsed.length) { setErr(ru.roster.noValidRows); return; }
-                    // Skip duplicates that already exist in roster (case-insensitive) and within the CSV itself
-                    // Exclude Removed entries from duplicate detection
-                    const existing = new Set(rows.filter(x => x.status !== 'Removed').map(x => (x.email || '').toLowerCase()));
-                    const seen = new Set<string>();
-                    const toImport: { name: string; email: string }[] = [];
-                    let skipped = 0;
-                    for (const rec of parsed) {
-                        const e = (rec.email || '').toLowerCase();
-                        if (!e || existing.has(e) || seen.has(e)) { skipped++; continue; }
-                        seen.add(e);
-                        toImport.push({ name: rec.name, email: e });
-                    }
-                    if (!toImport.length) {
-                        setErr(skipped > 0 ? ru.roster.allExist(skipped) : ru.roster.noValidRows);
-                        return;
-                    }
-                    const res = await authFetch('/api/roster', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entries: toImport }) });
-                    const data = await res.json();
-                    if (Array.isArray(data)) {
-                        setRows((r) => [...data, ...r]);
-                        setNote(ru.roster.imported(data.length));
-                        if (skipped > 0) setErr(ru.roster.skipped(skipped));
-                    } else {
-                        setErr(uiError((data as { error?: string })?.error, ru.roster.importFailed));
-                    }
-                } catch (err: unknown) {
-                    setErr(uiError(err, ru.roster.importFailed));
-                } finally {
-                    setBusy(false);
-                    evt.target.value = '';
-                }
-            },
-            error: (error: { message?: string }) => { setErr(uiError(error.message, ru.roster.parseError)); setBusy(false); },
-        });
+        try {
+            const text = await file.text();
+            const res = await authFetch('/api/roster/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data?.error || 'Failed');
+            const count = Array.isArray(data?.rows) ? data.rows.length : 0;
+            setNote(ru.roster.imported(count));
+            if (Array.isArray(data?.errors) && data.errors.length) setErr(data.errors.join(' '));
+            await load();
+        } catch (err: unknown) {
+            setErr(uiError(err, ru.roster.importFailed));
+        } finally {
+            setBusy(false);
+            evt.target.value = '';
+        }
+    }
+
+    async function exportLinks() {
+        try {
+            setBusy(true);
+            const res = await authFetch('/api/roster/export');
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data?.error || 'Failed');
+            }
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'studenty-ssylki.txt';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
+            setNote(ru.roster.linkReady);
+            await load();
+        } catch (e: unknown) {
+            setErr(uiError(e, ru.roster.exportFailed));
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function saveEdit() {
+        if (!editRow) return;
+        try {
+            setBusy(true);
+            const res = await authFetch('/api/roster', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editRow.id, lastName: editRow.lastName, firstName: editRow.firstName, patronymic: editRow.patronymic, personalNumber: editRow.personalNumber, groupNumber: editRow.groupNumber }) });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data?.error || 'Failed');
+            setEditRow(null);
+            setNote(ru.common.save);
+            await load();
+        } catch (e: unknown) {
+            setErr(uiError(e, ru.errors.updateRoster));
+        } finally {
+            setBusy(false);
+        }
     }
 
 
     async function createInvite(row: RosterEntry) {
         try {
             setBusy(true);
-            const res = await authFetch('/api/invites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rosterId: row.id, email: row.email, name: row.name }) });
+            const res = await authFetch('/api/invites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rosterId: row.id, reset: true }) });
             const data = await res.json();
             if (!res.ok) throw new Error(data?.error || 'Failed to create invite');
             const link = data?.link as string;
             // Optimistically mark as Invited
-            setRows(r => r.map(x => x.id === row.id ? { ...x, status: 'Invited' } as RosterEntry : x));
+            await load();
             // Try to copy to clipboard; provide a manual fallback
             try {
                 await navigator.clipboard.writeText(link);
@@ -191,11 +206,7 @@ export default function ClassRoster() {
                 // Fallback: show a prompt so user can copy manually
                 try { window.prompt(ru.roster.copyPrompt, link); } catch { /* ignore */ }
             }
-            if (data?.emailSent) {
-                setNote(ru.roster.sentCopied);
-            } else {
-                setNote(ru.roster.copiedNoEmail);
-            }
+            setNote(ru.roster.linkReady);
         } catch (e: any) {
             setErr(uiError(e, ru.errors.invite));
         } finally {
@@ -283,9 +294,13 @@ export default function ClassRoster() {
 
             const totalAssignments = assignmentIds.length;
             const dataset = rows.map((entry) => {
-                const studentKey = (entry.email || '').trim().toLowerCase();
-                const attemptedSet = attemptedByStudent.get(studentKey) || new Set<string>();
-                const completedSet = completedByStudent.get(studentKey) || new Set<string>();
+                const studentKeys = [entry.personalNumber, entry.email, entry.name].map((v) => (v || '').trim().toLowerCase()).filter(Boolean);
+                const attemptedSet = new Set<string>();
+                const completedSet = new Set<string>();
+                studentKeys.forEach((key) => {
+                    (attemptedByStudent.get(key) || new Set<string>()).forEach((id) => attemptedSet.add(id));
+                    (completedByStudent.get(key) || new Set<string>()).forEach((id) => completedSet.add(id));
+                });
                 const attemptedIds = Array.from(attemptedSet);
                 const completedIds = Array.from(completedSet);
                 const completedTitles = completedIds.map((id) => assignmentLookup.get(id)?.title || id);
@@ -306,8 +321,11 @@ export default function ClassRoster() {
                             ? ru.roster.partial
                             : ru.roster.noSubmissions;
                 return {
-                    [ru.roster.name]: entry.name || '',
-                    [ru.roster.email]: entry.email || '',
+                    [ru.roster.lastName]: entry.lastName || entry.name || '',
+                    [ru.roster.firstName]: entry.firstName || '',
+                    [ru.roster.patronymic]: entry.patronymic || '',
+                    [ru.roster.personalNumber]: entry.personalNumber || '',
+                    [ru.roster.group]: entry.groupNumber || '',
                     [ru.roster.csv.rosterStatus]: statusLabel(entry.status) || ru.roster.unknown,
                     [ru.roster.csv.published]: totalAssignments,
                     [ru.roster.csv.attempted]: attemptedSet.size,
@@ -355,9 +373,17 @@ export default function ClassRoster() {
                     ...((isInstructor || isTA) ? [{
                         key: 'import',
                         label: ru.roster.import,
-                        ariaLabel: ru.roster.import,
+                        ariaLabel: ru.roster.fileHelp,
                         icon: <UploadFileIcon fontSize='small' />,
-                        onClick: () => { /* trigger hidden input */ inputRef.current?.click(); },
+                        onClick: () => { inputRef.current?.click(); },
+                    }] : []),
+                    ...(isInstructor ? [{
+                        key: 'links',
+                        label: ru.roster.exportLinks,
+                        ariaLabel: ru.roster.exportLinks,
+                        icon: <LinkIcon fontSize='small' />,
+                        onClick: () => { void exportLinks(); },
+                        disabled: busy,
                     }] : []),
                     ...(isInstructor ? [{
                         key: 'export',
@@ -377,7 +403,7 @@ export default function ClassRoster() {
                     }
                 ]}
             />
-            {(isInstructor || isTA) && <input ref={inputRef} hidden accept='.csv' type='file' onChange={onCsv} />}
+            {(isInstructor || isTA) && <input ref={inputRef} hidden accept='.txt,text/plain' type='file' onChange={onTxt} />}
         </>
     );
 
@@ -385,11 +411,17 @@ export default function ClassRoster() {
         <PageCard headerTitle={ru.roster.title} headerProps={{ height: 56 }} headerActions={headerActions} headerActionsVariant='plain' loadingProgress={busy || exportingCsv}>
             <Box sx={{ p: { xs: 1.5, md: 2 } }}>
                 {(isInstructor || isTA) && (
-                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-end' }} sx={{ mb: 2 }}>
-                        <TextField size="small" label={ru.roster.fullName} value={name} onChange={(e) => setName(e.target.value)} sx={{ flex: 1, '& .MuiInputLabel-root': { whiteSpace: 'normal' } }} />
-                        <TextField size="small" label={ru.roster.email} value={email} onChange={(e) => setEmail(e.target.value)} sx={{ flex: 1 }} />
+                    <Box sx={{ mb: 2 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{ru.roster.fileHelp}</Typography>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-end' }} sx={{ flexWrap: 'wrap' }}>
+                        <TextField size="small" label={ru.roster.lastName} value={lastName} onChange={(e) => setLastName(e.target.value)} />
+                        <TextField size="small" label={ru.roster.firstName} value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+                        <TextField size="small" label={ru.roster.patronymic} value={patronymic} onChange={(e) => setPatronymic(e.target.value)} />
+                        <TextField size="small" label={ru.roster.personalNumber} value={personalNumber} onChange={(e) => setPersonalNumber(e.target.value)} />
+                        <TextField size="small" label={ru.roster.group} value={groupNumber} onChange={(e) => setGroupNumber(e.target.value)} />
                         <Button variant="contained" startIcon={<PersonAddIcon />} onClick={addOne} disabled={busy} sx={{ whiteSpace: 'normal' }}>{ru.roster.add}</Button>
                     </Stack>
+                    </Box>
                 )}
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="flex-end" sx={{ mb: 1 }}>
                     <TextField
@@ -420,8 +452,11 @@ export default function ClassRoster() {
                     <TableHead>
                         <TableRow>
                             <TableCell width={56}>#</TableCell>
-                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.name}</TableCell>
-                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.email}</TableCell>
+                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.group}</TableCell>
+                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.lastName}</TableCell>
+                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.firstName}</TableCell>
+                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.patronymic}</TableCell>
+                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.personalNumber}</TableCell>
                             <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.status}</TableCell>
                             {user?.role === 'instructor' && <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.privileges}</TableCell>}
                             <TableCell align="right" sx={{ whiteSpace: 'normal' }}>{ru.roster.actions}</TableCell>
@@ -431,8 +466,11 @@ export default function ClassRoster() {
                         {rowsToShow.map((r, idx) => (
                             <TableRow key={r.id} hover>
                                 <TableCell>{idx + 1}</TableCell>
-                                <TableCell>{r.name}</TableCell>
-                                <TableCell>{r.email}</TableCell>
+                                <TableCell>{r.groupNumber || '—'}</TableCell>
+                                <TableCell>{r.lastName || r.name}</TableCell>
+                                <TableCell>{r.firstName || '—'}</TableCell>
+                                <TableCell>{r.patronymic || '—'}</TableCell>
+                                <TableCell>{r.personalNumber || '—'}</TableCell>
                                 <TableCell>
                                     <Chip
                                         size="small"
@@ -497,8 +535,15 @@ export default function ClassRoster() {
                                 <TableCell align="right">
                                     {(isInstructor || isTA) ? (
                                         <>
-                                            {r.status === 'Pending' && (
-                                                <Tooltip title={ru.roster.createInvite}>
+                                            {isInstructor && r.status !== 'Removed' && (
+                                                <Tooltip title={ru.roster.editStudent}>
+                                                    <span>
+                                                        <IconButton size="small" onClick={() => setEditRow({ ...r })} disabled={busy}><EditIcon fontSize="small" /></IconButton>
+                                                    </span>
+                                                </Tooltip>
+                                            )}
+                                            {r.status !== 'Removed' && (
+                                                <Tooltip title={ru.roster.resetLink}>
                                                     <span>
                                                         <IconButton size="small" color="primary" onClick={() => createInvite(r)} disabled={busy}><LinkIcon fontSize="small" /></IconButton>
                                                     </span>
@@ -532,7 +577,7 @@ export default function ClassRoster() {
                         ))}
                         {rowsToShow.length === 0 && (
                             <TableRow>
-                                <TableCell colSpan={isInstructor ? 6 : 5} sx={{ whiteSpace: 'normal' }}>
+                                <TableCell colSpan={isInstructor ? 9 : 8} sx={{ whiteSpace: 'normal' }}>
                                     {rows.length === 0 ? ru.roster.empty : ru.roster.noMatches}
                                 </TableCell>
                             </TableRow>
@@ -540,6 +585,20 @@ export default function ClassRoster() {
                     </TableBody>
                 </Table>
             </Box>
+            <Dialog open={!!editRow} onClose={() => setEditRow(null)} fullWidth maxWidth="sm">
+                <DialogTitle>{ru.roster.editStudent}</DialogTitle>
+                <DialogContent sx={{ display: 'grid', gap: 1.5, pt: 1 }}>
+                    <TextField label={ru.roster.lastName} value={editRow?.lastName || ''} onChange={(e) => setEditRow(row => row ? { ...row, lastName: e.target.value } : row)} size="small" />
+                    <TextField label={ru.roster.firstName} value={editRow?.firstName || ''} onChange={(e) => setEditRow(row => row ? { ...row, firstName: e.target.value } : row)} size="small" />
+                    <TextField label={ru.roster.patronymic} value={editRow?.patronymic || ''} onChange={(e) => setEditRow(row => row ? { ...row, patronymic: e.target.value } : row)} size="small" />
+                    <TextField label={ru.roster.personalNumber} value={editRow?.personalNumber || ''} onChange={(e) => setEditRow(row => row ? { ...row, personalNumber: e.target.value } : row)} size="small" />
+                    <TextField label={ru.roster.group} value={editRow?.groupNumber || ''} onChange={(e) => setEditRow(row => row ? { ...row, groupNumber: e.target.value } : row)} size="small" />
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setEditRow(null)}>{ru.common.cancel}</Button>
+                    <Button variant="contained" onClick={() => { void saveEdit(); }} disabled={busy}>{ru.common.save}</Button>
+                </DialogActions>
+            </Dialog>
             <Snackbar open={!!note} autoHideDuration={3000} onClose={() => setNote('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
                 <Alert onClose={() => setNote('')} severity="success" sx={{ width: '100%' }}>{note}</Alert>
             </Snackbar>

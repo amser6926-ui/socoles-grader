@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { initSchema, query, withCourseContext, withInstructorContext } from '@/lib/db';
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 import { studentMayUseQuestion } from '@/lib/drawAccess';
+import { activeStudentIdentity } from '@/lib/rosterAccess';
 import {
     graderErrorMessage,
     parseGraderPayload,
@@ -47,9 +48,13 @@ export async function POST(req: NextRequest) {
             : withInstructorContext(instructorId, fn);
 
         return await run(async () => {
+            let studentLabel = String(payload.email || payload.name || 'student');
             if (payload.role === 'student') {
-                const allowed = await studentMayUseQuestion(String(payload.email || ''), input.questionId);
+                const identity = await activeStudentIdentity(payload);
+                if (!identity) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+                const allowed = await studentMayUseQuestion(identity.keys, input.questionId);
                 if (!allowed) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+                studentLabel = identity.personalNumber || identity.name || studentLabel;
             }
             const { rows } = await query<ServerQuestionRef>(
                 `SELECT q.model_sql as "modelSql", q.model_queries as "modelQueries", q.init_sql as "initSql",
@@ -65,7 +70,7 @@ export async function POST(req: NextRequest) {
                 return NextResponse.json({ error: 'This question has no model query.' }, { status: 422 });
             }
             const graderBody = studentGraderPayload({
-                studentLabel: String(payload.email || payload.name || 'student'),
+                studentLabel,
                 attempt: input.attempt,
                 sql: input.sql,
                 question,

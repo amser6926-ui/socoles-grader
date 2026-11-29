@@ -1,6 +1,6 @@
 {
-  "name": "Socoles",
-  "short_name": "Socoles",
+  "name": "SAQML test",
+  "short_name": "SAQML test",
   "icons": [
     {
       "src": "/web-app-manifest-192x192.png",

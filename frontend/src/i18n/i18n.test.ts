@@ -25,7 +25,8 @@ test('status display does not rewrite stored values', () => {
     assert.equal(statusLabel('In Progress'), 'В процессе');
     assert.equal(statusLabel('SELECT * FROM t'), 'SELECT * FROM t');
     assert.match(read('src/lib/types.ts'), /export type RosterStatus = 'Pending' \| 'Invited' \| 'Active' \| 'Dropped' \| 'Removed'/);
-    assert.match(read('src/features/student/StudentAssignmentPlayer.tsx'), /s\.status === 'Submitted'/);
+    assert.match(read('src/lib/attempts.ts'), /'Submitted'/);
+    assert.match(read('src/features/student/StudentAssignmentPlayer.tsx'), /isFinishedAssignmentStatus/);
     assert.match(read('src/features/student/StudentAssignmentPlayer.tsx'), /includes\('unavailable or timed out'\)/);
 });
 

@@ -35,7 +35,8 @@ export default function HomePage() {
       <Box sx={{ width: '100%', maxWidth: 720 }}>
         <Box sx={{ display: 'grid', placeItems: 'center', mb: 3 }}>
           <Logo height={56} variant="default" />
-          <Typography variant="h5" sx={{ fontWeight: 700, mt: 1, color: '#191654' }}>SOCOLES</Typography>
+          <Typography variant="h5" sx={{ fontWeight: 700, mt: 1, color: '#191654' }}>{m.brand.name}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', maxWidth: 420 }}>{m.brand.tagline}</Typography>
           <Typography variant="body2" color="text.secondary">{m.home.chooseRole}</Typography>
         </Box>
 

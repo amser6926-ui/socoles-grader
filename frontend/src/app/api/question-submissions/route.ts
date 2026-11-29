@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { initSchema, query, withCourseContext, withInstructorContext } from '@/lib/db';
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
+import { activeStudentIdentity } from '@/lib/rosterAccess';
 import { studentMayUseQuestion } from '@/lib/drawAccess';
 
 let initialized = false; async function ensureInit() { if (!initialized) { await initSchema(); initialized = true; } }
@@ -98,11 +99,23 @@ export async function POST(req: NextRequest) {
             ? withCourseContext(instructorId, courseId, fn)
             : withInstructorContext(instructorId, fn);
         return await run(async () => {
-            const effectiveStudent = payload.role === 'student' ? payload.email : (student || '');
-            if (!effectiveStudent) return NextResponse.json({ error: 'student required' }, { status: 400 });
-            if (payload.role === 'student' && !(await studentMayUseQuestion(effectiveStudent, questionId))) {
-                return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+            let effectiveStudent = payload.role === 'student' ? '' : (student || '');
+            if (payload.role === 'student') {
+                const identity = await activeStudentIdentity(payload);
+                if (!identity) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+                const parent = await query<{ student: string }>(
+                    `SELECT student FROM submissions WHERE id=$1 AND student = ANY($2::text[])
+                       AND owner_id = current_setting('app.current_instructor')::uuid
+                       AND course_id = current_setting('app.current_course', true)::uuid LIMIT 1`,
+                    [submissionId, identity.keys]
+                );
+                if (!parent.rows.length) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+                effectiveStudent = parent.rows[0].student;
+                if (!(await studentMayUseQuestion(identity.keys, questionId))) {
+                    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+                }
             }
+            if (!effectiveStudent) return NextResponse.json({ error: 'student required' }, { status: 400 });
             const { rows } = await query(`INSERT INTO question_submissions (submission_id, assignment_id, question_id, student, sql, grade, status, rubric, feedback, attempt, owner_id)
                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,COALESCE((SELECT attempt FROM question_submissions WHERE submission_id=$1 AND question_id=$3 LIMIT 1), 0), current_setting('app.current_instructor')::uuid)
                 ON CONFLICT (submission_id, question_id)
@@ -145,7 +158,8 @@ export async function PATCH(req: NextRequest) {
             const shouldIncrement = incrementAttempt === true || noAttemptIncrement === false;
             if (shouldIncrement) {
                 const nextAttempt = await getNextAttempt(id);
-                const effectiveStudent = payload.role === 'student' ? payload.email : null;
+                if (payload.role === 'student' && !(await activeStudentIdentity(payload))) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+                const effectiveStudent = null;
                 await query(`INSERT INTO question_submission_attempts (question_submission_id, submission_id, assignment_id, question_id, student, sql, grade, status, rubric, feedback, manual, attempt, owner_id)
                     SELECT $1, submission_id, assignment_id, question_id, COALESCE($7, student), sql, $2, $3, $4, $5, ($3='Manual'), $6, current_setting('app.current_instructor')::uuid
                     FROM question_submissions WHERE id=$1`, [id, grade ?? null, status || 'Auto-graded', rubric || null, Array.isArray(feedback) ? feedback : [], nextAttempt, effectiveStudent]);

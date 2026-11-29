@@ -19,12 +19,13 @@ import StudentProfile from './StudentProfile';
 import StudentAssignmentPlayer from './StudentAssignmentPlayer';
 import StudentSubmissionReview from './StudentSubmissionReview';
 import { difficultyLabel, formatDue, m, ruWord } from '@/i18n';
+import { canStartAssignmentAttempt, finishedAttemptCount } from '@/lib/attempts';
 import { useAuth } from '@/features/auth/AuthProvider';
 import PageCard from '@/components/PageCard';
 import HeaderActions from '@/components/HeaderActions';
 import RefreshIcon from '@mui/icons-material/Refresh';
 
-interface AssignmentApi { id: string; title: string; course: string; difficulty: string; points: number; due: string; tags: string[]; questions?: { id: string }[]; published?: boolean }
+interface AssignmentApi { id: string; title: string; course: string; difficulty: string; points: number; due: string; tags: string[]; questions?: { id: string }[]; published?: boolean; attemptsAllowed?: number }
 interface SubmissionApi { id: string; student: string; assignmentId: string; date: string; grade: number; status: string }
 
 type Tone = 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'error';
@@ -213,19 +214,22 @@ export default function StudentArea({ active }: { active: string }) {
         return () => clearInterval(id);
     }, [user?.token, loadData]);
 
-    // Treat 'Submitted', 'Auto-graded', and 'Needs review' as finished
+    // A finished submission stays in history. The assignment stays open while attempts remain.
     const titleById = useMemo(() => new Map(assignments.map(a => [a.id, a.title])), [assignments]);
-    const submittedTitles = useMemo(() => {
-        // API call already uses scope=mine; do not re-filter by local user identity (name/email)
+    const closedIds = useMemo(() => {
         const set = new Set<string>();
-        (submissions || []).forEach((s) => {
-            if (s.status === 'Submitted' || s.status === 'Auto-graded' || s.status === 'Needs review') { 
-                const t = titleById.get(s.assignmentId);
-                if (t) set.add(t);
-            }
+        assignments.forEach((a) => {
+            const mine = (submissions || []).filter((s) => s.assignmentId === a.id);
+            const open = canStartAssignmentAttempt(a.attemptsAllowed ?? 3, finishedAttemptCount(mine), mine.some((s) => s.status === 'In Progress'));
+            if (!open && finishedAttemptCount(mine) > 0) set.add(a.id);
         });
         return set;
-    }, [submissions, titleById]);
+    }, [assignments, submissions]);
+    const submittedTitles = useMemo(() => {
+        const set = new Set<string>();
+        assignments.forEach((a) => { if (closedIds.has(a.id)) set.add(a.title); });
+        return set;
+    }, [assignments, closedIds]);
 
     // Categorize assignments for dashboard
     const categorized = useMemo(() => {
@@ -243,10 +247,10 @@ export default function StudentArea({ active }: { active: string }) {
         const overdueTitles = new Set<string>();
 
         assignments.forEach(a => {
-            const subs = byTitle.get(a.title) || [];
-            const hasFinished = subs.some(s => s.status === 'Submitted' || s.status === 'Auto-graded' || s.status === 'Needs review');
+            const subs = (submissions || []).filter(s => s.assignmentId === a.id);
+            const hasFinished = closedIds.has(a.id);
             const hasInProgress = subs.some(s => s.status === 'In Progress');
-            const isOverdue = dueTime(a.due) < now && !hasFinished;
+            const isOverdue = dueTime(a.due) < now && !hasFinished && !canStartAssignmentAttempt(a.attemptsAllowed ?? 3, finishedAttemptCount(subs), hasInProgress);
             if (hasFinished) finishedTitles.add(a.title);
             else if (hasInProgress) inProgressTitles.add(a.title);
             if (isOverdue) overdueTitles.add(a.title);
@@ -258,7 +262,7 @@ export default function StudentArea({ active }: { active: string }) {
         const pending = assignments.filter(a => !finishedTitles.has(a.title) && !inProgressTitles.has(a.title) && !overdueTitles.has(a.title));
 
         return { finished, inProgress, overdue, pending, finishedTitles, inProgressTitles };
-    }, [assignments, submissions]);
+    }, [assignments, submissions, closedIds]);
 
     // Track which assignments are fully attempted (each question has at least one submission by student)
     const fullyAttempted = useMemo(() => {
@@ -505,8 +509,9 @@ export default function StudentArea({ active }: { active: string }) {
                                 if (!target) return;
                                 setPlayerAssignmentId(target.id);
                                 const targetId = target.id;
-                                const finished = submissions.some(s => s.assignmentId === targetId && (s.status === 'Submitted' || s.status === 'Auto-graded' || s.status === 'Needs review'));
-                                setReviewMode(finished);
+                                const mine = submissions.filter(s => s.assignmentId === targetId);
+                                const open = canStartAssignmentAttempt(target.attemptsAllowed ?? 3, finishedAttemptCount(mine), mine.some(s => s.status === 'In Progress'));
+                                setReviewMode(!open && finishedAttemptCount(mine) > 0);
                             }}
                         />
                     )}

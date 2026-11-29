@@ -6,14 +6,13 @@ import { AppRouterCacheProvider } from '@mui/material-nextjs/v14-appRouter';
 import { AuthBootClient } from './AuthBootClient';
 
 export const metadata: Metadata = {
-  title: 'SOCOLES',
+  title: 'SAQML test',
   description: 'Система проверки SQL для студентов и преподавателей',
   icons: {
     icon: [
-      { url: '/icons/socoles-logo.svg', type: 'image/svg+xml' },
-      { url: '/icons/socoles-logo.ico' }
+      { url: '/icons/postgresql-elephant.png', type: 'image/png' }
     ],
-    shortcut: ['/icons/socoles-logo.ico']
+    shortcut: ['/icons/postgresql-elephant.png']
   }
 };
 
@@ -21,8 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="ru">
       <head>
-        <link rel="icon" type="image/svg+xml" href="/icons/socoles-logo.svg" />
-        <link rel="shortcut icon" href="/icons/socoles-logo.ico" />
+        <link rel="icon" type="image/png" href="/icons/postgresql-elephant.png" />
       </head>
       <body>
         <AppRouterCacheProvider options={{ key: 'mui' }}>

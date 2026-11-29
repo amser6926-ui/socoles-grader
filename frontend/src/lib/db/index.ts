@@ -272,6 +272,7 @@ export async function initSchema() {
     // Course scoping
     await query(`ALTER TABLE questions ADD COLUMN IF NOT EXISTS course_id UUID NULL REFERENCES courses(id) ON DELETE CASCADE;`);
     await query(`ALTER TABLE questions ALTER COLUMN course_id SET DEFAULT current_setting('app.current_course', true)::uuid;`);
+    await query(`ALTER TABLE questions ADD COLUMN IF NOT EXISTS topic TEXT NULL;`);
 
     // Reusable datasets containing init SQL that can be referenced by questions
     await query(`CREATE TABLE IF NOT EXISTS datasets (
@@ -293,7 +294,7 @@ export async function initSchema() {
     points INT NOT NULL DEFAULT 0,
     due TEXT NOT NULL,
     tags TEXT[] NOT NULL DEFAULT '{}',
-    attempts_allowed INT NOT NULL DEFAULT 3 CHECK (attempts_allowed >= 1),
+    attempts_allowed INT NOT NULL DEFAULT 3 CHECK (attempts_allowed >= 0),
     published BOOLEAN NOT NULL DEFAULT false,
     owner_id UUID REFERENCES instructors(id) ON DELETE CASCADE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -306,6 +307,9 @@ export async function initSchema() {
     await query(`ALTER TABLE assignments DROP COLUMN IF EXISTS course;`).catch(() => { });
 
     await query(`ALTER TABLE assignments ADD COLUMN IF NOT EXISTS published BOOLEAN NOT NULL DEFAULT false;`);
+    // 0 means unlimited. Existing databases still have the old >= 1 check.
+    await query(`ALTER TABLE assignments DROP CONSTRAINT IF EXISTS assignments_attempts_allowed_check;`).catch(() => { });
+    await query(`ALTER TABLE assignments ADD CONSTRAINT assignments_attempts_allowed_check CHECK (attempts_allowed >= 0);`).catch(() => { });
 
     await query(`CREATE TABLE IF NOT EXISTS submissions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -324,6 +328,7 @@ export async function initSchema() {
     // Add stable foreign key to assignments and backfill
     await query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS assignment_id UUID REFERENCES assignments(id) ON DELETE CASCADE;`);
     await query(`CREATE INDEX IF NOT EXISTS idx_submissions_assignment_id ON submissions(assignment_id);`);
+    await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_submissions_one_in_progress ON submissions (assignment_id, student, owner_id) WHERE status = 'In Progress';`).catch(() => { });
     // Backfill assignment_id using title + owner_id match
     await query(`UPDATE submissions s
                SET assignment_id = a.id
@@ -505,7 +510,14 @@ export async function initSchema() {
     await query(`ALTER TABLE roster ALTER COLUMN course_id SET DEFAULT current_setting('app.current_course', true)::uuid;`);
     // Allow same email in different courses
     await query(`ALTER TABLE roster DROP CONSTRAINT IF EXISTS roster_owner_id_email_key;`).catch(() => { });
+    await query(`ALTER TABLE roster ALTER COLUMN email DROP NOT NULL;`).catch(() => { });
     await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_roster_owner_course_email ON roster(owner_id, course_id, lower(email));`);
+    await query(`ALTER TABLE roster ADD COLUMN IF NOT EXISTS last_name TEXT;`);
+    await query(`ALTER TABLE roster ADD COLUMN IF NOT EXISTS first_name TEXT;`);
+    await query(`ALTER TABLE roster ADD COLUMN IF NOT EXISTS patronymic TEXT;`);
+    await query(`ALTER TABLE roster ADD COLUMN IF NOT EXISTS personal_number TEXT;`);
+    await query(`ALTER TABLE roster ADD COLUMN IF NOT EXISTS group_number TEXT;`);
+    await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_roster_owner_course_personal ON roster(owner_id, course_id, personal_number) WHERE personal_number IS NOT NULL AND status <> 'Removed';`);
 
     // Invite tokens for students to join a class roster
     await query(`CREATE TABLE IF NOT EXISTS invites (
@@ -520,6 +532,8 @@ export async function initSchema() {
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   );`);
 
+    await query(`ALTER TABLE invites ALTER COLUMN email DROP NOT NULL;`).catch(() => { });
+    await query(`ALTER TABLE invites ADD COLUMN IF NOT EXISTS personal_number TEXT;`);
     await query(`ALTER TABLE invites ADD COLUMN IF NOT EXISTS course_id UUID NULL REFERENCES courses(id) ON DELETE CASCADE;`);
     await query(`ALTER TABLE invites ALTER COLUMN course_id SET DEFAULT current_setting('app.current_course', true)::uuid;`);
 

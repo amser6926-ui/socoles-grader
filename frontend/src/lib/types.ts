@@ -6,7 +6,7 @@ export interface Instructor { id: string; email: string; name: string; createdAt
 export interface CourseInstance { id: string; ownerId: string; title: string; code: string; term?: string; createdAt: string }
 
 export interface Assignment { id: string; title: string; course: string; difficulty: string; points: number; due: string; tags: string[]; attemptsAllowed: number; published: boolean; ownerId?: string; courseInstanceId?: string }
-export interface Question { id: string; title: string; difficulty: string; status: string; attempts: number; maxPoints: number; dataset?: string; prompt?: string; modelSql?: string; hints?: string; modelQueries?: string[]; initSql?: string; useDefaultGrading?: boolean; gradingOptions?: GradingOptions; ownerId?: string }
+export interface Question { id: string; title: string; difficulty: string; status: string; attempts: number; maxPoints: number; topic?: string | null; dataset?: string; prompt?: string; modelSql?: string; hints?: string; modelQueries?: string[]; initSql?: string; useDefaultGrading?: boolean; gradingOptions?: GradingOptions; ownerId?: string }
 export interface Submission { id: string; student: string; assignmentId: string; date: string; grade: number; status: string }
 // Lightweight user info used in API responses (avoid exposing token/types)
 export interface UserLite { id: string; name: string; email: string; role: Role }
@@ -63,6 +63,7 @@ export interface NewQuestionPayload {
     initSql?: string;
     useDefaultGrading?: boolean;
     gradingOptions?: GradingOptions;
+    topic?: string | null;
 }
 
 // Rubric structure used for per-question grading persistence
@@ -141,9 +142,9 @@ export interface GradeSubmissionResponse {
 
 // Class roster
 export type RosterStatus = 'Pending' | 'Invited' | 'Active' | 'Dropped' | 'Removed';
-export interface RosterEntry { id: string; name: string; email: string; status: RosterStatus; evaluator?: boolean }
-export interface NewRosterEntry { name: string; email: string; status?: RosterStatus }
+export interface RosterEntry { id: string; name: string; email?: string | null; status: RosterStatus; evaluator?: boolean; lastName?: string | null; firstName?: string | null; patronymic?: string | null; personalNumber?: string | null; groupNumber?: string | null }
+export interface NewRosterEntry { name?: string; email?: string; status?: RosterStatus; lastName?: string; firstName?: string; patronymic?: string; personalNumber?: string; groupNumber?: string }
 
 // Invites
-export interface InviteRecord { id: string; rosterId: string; email: string; name: string; token: string; expiresAt?: string | null; usedAt?: string | null }
+export interface InviteRecord { id: string; rosterId: string; email?: string | null; personalNumber?: string | null; name: string; token: string; expiresAt?: string | null; usedAt?: string | null }
 export interface InviteResponse extends InviteRecord { link: string }

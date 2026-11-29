@@ -19,7 +19,10 @@ export async function GET(req: NextRequest) {
             ? withCourseContext(instructorId, courseId, fn)
             : withInstructorContext(instructorId, fn);
         return await run(async () => {
-            const { rows } = await query(`SELECT id, name, email, status, evaluator FROM roster WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid LIMIT 1`, [rosterId]);
+            const { rows } = await query(`SELECT id, name, status, evaluator,
+                    last_name as "lastName", first_name as "firstName", patronymic,
+                    personal_number as "personalNumber", group_number as "groupNumber"
+               FROM roster WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid LIMIT 1`, [rosterId]);
             if (!rows.length) return NextResponse.json({ error: 'not found' }, { status: 404 });
             return NextResponse.json(rows[0]);
         });

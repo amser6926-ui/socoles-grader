@@ -2,7 +2,10 @@ import { NextResponse, NextRequest } from 'next/server';
 import { initSchema, query, withCourseContext, withInstructorContext } from '@/lib/db';
 import type { Submission } from '@/lib/types';
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
-import { ensureDraw, readDraw } from '@/lib/drawAccess';
+import { ensureDraw, readDrawAny } from '@/lib/drawAccess';
+import { canStartAssignmentAttempt, finishedAttemptCount, isFinishedAssignmentStatus } from '@/lib/attempts';
+import { activeStudentIdentity } from '@/lib/rosterAccess';
+import { chooseStudentKey } from '@/lib/studentIdentity';
 
 let initialized = false;
 async function ensureInit() { if (!initialized) { await initSchema(); initialized = true; } }
@@ -21,22 +24,17 @@ export async function GET(req: NextRequest) {
         const run = <T>(fn: () => Promise<T>) => courseId
             ? withCourseContext(instructorId, courseId, fn)
             : withInstructorContext(instructorId, fn);
-        // If student is a TA (evaluator), allow listing all submissions; else restrict to own by email OR full name
+        // Students see their own history, including rows stored under an older email or name.
+        // A teaching assistant may list the class unless they asked for scope=mine.
         let studentParams: string[] | undefined = undefined;
         if (payload.role === 'student') {
-            const meId = payload.sub as string;
-            const me = await run(() => query<{ evaluator: boolean }>(`SELECT evaluator FROM roster WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid LIMIT 1`, [meId]));
-            const isTA = !!me.rows[0]?.evaluator;
-            if (scope === 'mine' || !isTA) {
-                const ids = [payload.email, payload.name].filter((v, i, a) => !!v && a.indexOf(v) === i) as string[];
-                studentParams = ids.length ? ids : [payload.email];
-            }
+            const identity = await run(() => activeStudentIdentity(payload));
+            if (!identity) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+            if (scope === 'mine' || !identity.evaluator) studentParams = identity.keys.length ? identity.keys : ['__none__'];
         }
-        const filterClause = studentParams?.length === 1
-            ? 'AND student = $1'
-            : studentParams?.length === 2
-                ? 'AND (student = $1 OR student = $2)'
-                : '';
+        const filterClause = studentParams
+            ? 'AND student = ANY($1::text[])'
+            : '';
         const { rows } = await run(() => query(
             `SELECT id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status
              FROM submissions
@@ -78,26 +76,90 @@ export async function POST(req: Request) {
             `SELECT id FROM assignments WHERE title=$1 AND owner_id = current_setting('app.current_instructor')::uuid AND course_id = current_setting('app.current_course', true)::uuid ORDER BY created_at DESC LIMIT 1`, [assignmentTitle]
         ));
         const assignmentId = aRows[0]?.id || null;
-        // Canonicalize student identity: for student role, always use email from JWT; otherwise use provided value
-        const effectiveStudent = payload.role === 'student' ? payload.email : (student || '');
-        if (!effectiveStudent) return NextResponse.json({ error: 'student required' }, { status: 400 });
-        if (assignmentId && payload.role === 'student') {
-            const variantError = await run(async () => {
+        let effectiveStudent = payload.role === 'student' ? '' : (student || '');
+        if (payload.role === 'student') {
+            const created = await run(async () => {
+                const identity = await activeStudentIdentity(payload);
+                if (!identity) return { error: 'forbidden', status: 403 as const };
+                const { rows: usedRows } = assignmentId ? await query<{ student: string }>(
+                    `SELECT student FROM assignment_draws WHERE assignment_id=$1 AND student = ANY($2::text[])
+                       AND owner_id = current_setting('app.current_instructor')::uuid
+                       AND course_id = current_setting('app.current_course', true)::uuid
+                     UNION
+                     SELECT student FROM submissions WHERE assignment_id=$1 AND student = ANY($2::text[])
+                       AND owner_id = current_setting('app.current_instructor')::uuid
+                       AND course_id = current_setting('app.current_course', true)::uuid`,
+                    [assignmentId, identity.keys]
+                ) : { rows: [] as { student: string }[] };
+                effectiveStudent = chooseStudentKey(identity, usedRows.map((r) => r.student));
+                if (!effectiveStudent) return { error: 'student required', status: 400 as const };
+                if (!assignmentId) return { error: 'assignment required', status: 400 as const };
+                const { rows: existing } = await query<Submission>(
+                    `SELECT id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status
+                       FROM submissions
+                      WHERE assignment_id=$1 AND student = ANY($2::text[]) AND status='In Progress'
+                        AND owner_id = current_setting('app.current_instructor')::uuid
+                        AND course_id = current_setting('app.current_course', true)::uuid
+                      ORDER BY created_at DESC LIMIT 1`,
+                    [assignmentId, identity.keys]
+                );
+                if (existing[0]) return { row: existing[0] };
+                const { rows: finishedRows } = await query<{ status: string }>(
+                    `SELECT status FROM submissions
+                      WHERE assignment_id=$1 AND student = ANY($2::text[])
+                        AND owner_id = current_setting('app.current_instructor')::uuid
+                        AND course_id = current_setting('app.current_course', true)::uuid`,
+                    [assignmentId, identity.keys]
+                );
+                const { rows: limitRows } = await query<{ attemptsAllowed: number }>(
+                    `SELECT attempts_allowed as "attemptsAllowed" FROM assignments WHERE id=$1
+                       AND owner_id = current_setting('app.current_instructor')::uuid
+                       AND course_id = current_setting('app.current_course', true)::uuid`,
+                    [assignmentId]
+                );
+                const allowed = limitRows[0]?.attemptsAllowed ?? 1;
+                if (!canStartAssignmentAttempt(allowed, finishedAttemptCount(finishedRows), false)) {
+                    return { error: 'attempts exhausted', status: 403 as const };
+                }
                 const { rows: meta } = await query<{ drawCount: number | null }>(
                     `SELECT draw_count as "drawCount" FROM assignments WHERE id=$1
                        AND owner_id = current_setting('app.current_instructor')::uuid
                        AND course_id = current_setting('app.current_course', true)::uuid`, [assignmentId]);
-                if (meta[0]?.drawCount == null) return null;
-                const existing = await readDraw(assignmentId, effectiveStudent);
-                if (!existing && !body.variantId) return 'variant required';
-                if (!existing && body.variantId) {
-                    try { await ensureDraw(assignmentId, effectiveStudent, body.variantId); }
-                    catch (err) { return err instanceof Error ? err.message : 'invalid variant'; }
+                if (meta[0]?.drawCount != null) {
+                    const existingDraw = await readDrawAny(assignmentId, identity.keys);
+                    if (!existingDraw && !body.variantId) return { error: 'variant required', status: 400 as const };
+                    if (!existingDraw && body.variantId) {
+                        try { await ensureDraw(assignmentId, effectiveStudent, body.variantId); }
+                        catch (err) { return { error: err instanceof Error ? err.message : 'invalid variant', status: 400 as const }; }
+                    }
                 }
-                return null;
+                try {
+                    const { rows } = await query<Submission>(
+                        `INSERT INTO submissions (student, assignment, assignment_id, date, grade, status, owner_id)
+                         VALUES ($1,$2,$3,$4,$5,$6,current_setting('app.current_instructor')::uuid)
+                         RETURNING id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status`,
+                        [effectiveStudent, assignmentTitle, assignmentId, date || new Date().toISOString(), grade ?? 0, status || 'Pending']
+                    );
+                    return { row: rows[0] };
+                } catch (err) {
+                    const code = (err as { code?: string }).code;
+                    if (code !== '23505') throw err;
+                    const again = await query<Submission>(
+                        `SELECT id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status
+                           FROM submissions
+                          WHERE assignment_id=$1 AND student=$2 AND status='In Progress'
+                            AND owner_id = current_setting('app.current_instructor')::uuid
+                          ORDER BY created_at DESC LIMIT 1`,
+                        [assignmentId, effectiveStudent]
+                    );
+                    if (again.rows[0]) return { row: again.rows[0] };
+                    throw err;
+                }
             });
-            if (variantError) return NextResponse.json({ error: variantError }, { status: 400 });
+            if ('error' in created && created.error) return NextResponse.json({ error: created.error }, { status: created.status });
+            return NextResponse.json(created.row);
         }
+        if (!effectiveStudent) return NextResponse.json({ error: 'student required' }, { status: 400 });
         const { rows } = await run(() => query<Submission>(
             `INSERT INTO submissions (student, assignment, assignment_id, date, grade, status, owner_id)
              VALUES ($1,$2,$3,$4,$5,$6,current_setting('app.current_instructor')::uuid)
@@ -126,6 +188,11 @@ export async function PATCH(req: Request) {
         const run = <T>(fn: () => Promise<T>) => courseId
             ? withCourseContext(instructorId, courseId, fn)
             : withInstructorContext(instructorId, fn);
+        if (payload.role === 'student') {
+            const current = await run(() => query<{ status: string }>(`SELECT status FROM submissions WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid AND course_id = current_setting('app.current_course', true)::uuid`, [id]));
+            if (!current.rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+            if (isFinishedAssignmentStatus(current.rows[0].status)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+        }
         const { rows } = await run(() => query<Submission>(`UPDATE submissions SET grade=COALESCE($2, grade), status=COALESCE($3,status) WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid AND course_id = current_setting('app.current_course', true)::uuid RETURNING id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status`, [id, grade, status]));
         if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
         return NextResponse.json(rows[0]);

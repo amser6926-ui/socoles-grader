@@ -4,6 +4,23 @@ import { drawDistinct, resolveDraw, type StoredDraw } from '@/lib/variantDraw';
 
 export type DrawRow = StoredDraw & { id: string };
 
+export async function readDrawAny(assignmentId: string, students: readonly string[]): Promise<DrawRow | null> {
+    const keys = students.map((s) => String(s || '').trim()).filter(Boolean);
+    if (!keys.length) return null;
+    const { rows } = await query<{ id: string; variantId: string; questionIds: string[]; student: string }>(
+        `SELECT id, variant_id as "variantId", question_ids as "questionIds", student
+         FROM assignment_draws
+         WHERE assignment_id = $1 AND student = ANY($2::text[])
+           AND owner_id = current_setting('app.current_instructor')::uuid
+           AND course_id = current_setting('app.current_course', true)::uuid
+         LIMIT 1`,
+        [assignmentId, keys]
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return { id: row.id, variantId: row.variantId, questionIds: row.questionIds || [] };
+}
+
 export async function readDraw(assignmentId: string, student: string): Promise<DrawRow | null> {
     const { rows } = await query<{ id: string; variantId: string; questionIds: string[] }>(
         `SELECT id, variant_id as "variantId", question_ids as "questionIds"
@@ -66,7 +83,8 @@ export async function ensureDraw(assignmentId: string, student: string, variantI
     return winner;
 }
 
-export async function studentMayUseQuestion(studentEmail: string, questionId: string): Promise<boolean> {
+export async function studentMayUseQuestion(studentEmail: string | readonly string[], questionId: string): Promise<boolean> {
+    const keys = (Array.isArray(studentEmail) ? studentEmail : [studentEmail]).map((s) => String(s || '').trim()).filter(Boolean);
     const { rows } = await query(
         `SELECT 1
          WHERE EXISTS (
@@ -77,11 +95,11 @@ export async function studentMayUseQuestion(studentEmail: string, questionId: st
               AND a.course_id = current_setting('app.current_course', true)::uuid
          ) OR EXISTS (
             SELECT 1 FROM assignment_draws d
-            WHERE d.student = $2 AND $1 = ANY(d.question_ids)
+            WHERE d.student = ANY($2::text[]) AND $1 = ANY(d.question_ids)
               AND d.owner_id = current_setting('app.current_instructor')::uuid
               AND d.course_id = current_setting('app.current_course', true)::uuid
          )`,
-        [questionId, studentEmail]
+        [questionId, keys]
     );
     return rows.length > 0;
 }

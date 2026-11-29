@@ -9,9 +9,8 @@ export interface LogoProps {
     sx?: any; // allow passing sx directly (lightweight)
 }
 
-export const Logo: React.FC<LogoProps> = ({ variant = 'default', height = 56, title = 'SOCOLES', sx }) => {
-    // All variants currently map to the unified scalable SVG asset.
-    const src = '/icons/socoles-logo.svg';
+export const Logo: React.FC<LogoProps> = ({ variant = 'default', height = 56, title = 'SAQML test', sx }) => {
+    const src = '/icons/postgresql-elephant.png';
     return (
         <Box
             component="img"

@@ -36,6 +36,24 @@ services:
       timeout: 5s
       retries: 10
 
+  # Patches the already imported realm. Safe to re-run; does not delete the Keycloak database.
+  keycloak-bootstrap:
+    image: quay.io/keycloak/keycloak:24.0
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_INSTRUCTOR_USERNAME: ${KEYCLOAK_INSTRUCTOR_USERNAME:-}
+      KEYCLOAK_INSTRUCTOR_EMAIL: ${KEYCLOAK_INSTRUCTOR_EMAIL:-}
+      KEYCLOAK_INSTRUCTOR_PASSWORD: ${KEYCLOAK_INSTRUCTOR_PASSWORD:-}
+    volumes:
+      - ./docker/keycloak/ensure-client.sh:/ensure-client.sh:ro
+    entrypoint: ["/bin/bash", "/ensure-client.sh"]
+    restart: "no"
+
   db:
     image: postgres:14
     restart: unless-stopped

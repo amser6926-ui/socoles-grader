@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { initSchema, withCourseContext, withInstructorContext, query } from '@/lib/db';
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
+import { activeStudentIdentity } from '@/lib/rosterAccess';
+import { normalizeAttemptsAllowed } from '@/lib/attempts';
 import type { Assignment, AssignmentPatch, NewAssignmentPayload } from '@/lib/types';
 
 let initialized = false;
@@ -64,18 +66,20 @@ export async function GET(req: Request) {
                AND course_id = current_setting('app.current_course', true)::uuid ORDER BY label`, [ids]));
         const variantsBy: Record<string, { id: string; label: string; title: string }[]> = {};
         for (const v of variantRows) (variantsBy[v.assignmentId] ||= []).push({ id: v.id, label: v.label, title: v.title });
-        const studentEmail = payload.role === 'student' ? String(payload.email || '') : '';
-        const { rows: drawRows } = studentEmail ? await withContext(() => query<{ assignmentId: string; variantId: string; questionIds: string[] }>(
+        const studentIdentity = payload.role === 'student' ? await withContext(() => activeStudentIdentity(payload)) : null;
+        if (payload.role === 'student' && !studentIdentity) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+        const studentKeys = studentIdentity?.keys || [];
+        const { rows: drawRows } = studentKeys.length ? await withContext(() => query<{ assignmentId: string; variantId: string; questionIds: string[] }>(
             `SELECT assignment_id as "assignmentId", variant_id as "variantId", question_ids as "questionIds"
-             FROM assignment_draws WHERE assignment_id = ANY($1) AND student = $2
+             FROM assignment_draws WHERE assignment_id = ANY($1) AND student = ANY($2::text[])
                AND owner_id = current_setting('app.current_instructor')::uuid
-               AND course_id = current_setting('app.current_course', true)::uuid`, [ids, studentEmail])) : { rows: [] as { assignmentId: string; variantId: string; questionIds: string[] }[] };
+               AND course_id = current_setting('app.current_course', true)::uuid`, [ids, studentKeys])) : { rows: [] as { assignmentId: string; variantId: string; questionIds: string[] }[] };
         const drawBy = new Map(drawRows.map((d) => [d.assignmentId, d]));
-        const { rows: startedRows } = studentEmail ? await withContext(() => query<{ assignmentId: string }>(
+        const { rows: startedRows } = studentKeys.length ? await withContext(() => query<{ assignmentId: string }>(
             `SELECT DISTINCT assignment_id as "assignmentId" FROM submissions
-             WHERE assignment_id = ANY($1) AND student = $2
+             WHERE assignment_id = ANY($1) AND student = ANY($2::text[])
                AND owner_id = current_setting('app.current_instructor')::uuid
-               AND course_id = current_setting('app.current_course', true)::uuid`, [ids, studentEmail])) : { rows: [] as { assignmentId: string }[] };
+               AND course_id = current_setting('app.current_course', true)::uuid`, [ids, studentKeys])) : { rows: [] as { assignmentId: string }[] };
         const started = new Set(startedRows.map((r) => r.assignmentId));
         const enriched = assignments.map((a) => {
             const all = byAssign[a.id] || [];
@@ -124,9 +128,7 @@ export async function POST(req: Request) {
         const body: NewAssignmentPayload & { attemptsAllowed?: number } = await req.json();
         const { title, difficulty, points, due, tags, attemptsAllowed, published } = body;
         if (!title) return NextResponse.json({ error: 'Title required' }, { status: 400 });
-        const minAttempts = (attemptsAllowed === undefined || attemptsAllowed === null)
-            ? 3
-            : Math.max(1, Math.floor(Number(attemptsAllowed)));
+        const minAttempts = normalizeAttemptsAllowed(attemptsAllowed, 3);
         const { rows } = await withInstructorContext(payload.sub, () => query<Assignment>(
             `WITH ins AS (
                 INSERT INTO assignments (title, difficulty, points, due, tags, attempts_allowed, published, owner_id)
@@ -163,7 +165,7 @@ export async function PATCH(req: Request) {
         const nextTags = tags === undefined ? null : (Array.isArray(tags) ? tags : []);
         const nextAttemptsAllowed = (attemptsAllowed === undefined || attemptsAllowed === null)
             ? null
-            : Math.max(1, Math.floor(Number(attemptsAllowed)));
+            : normalizeAttemptsAllowed(attemptsAllowed, 0);
         const nextPublished = published === undefined ? null : !!published;
         const hasDraw = !!body && Object.prototype.hasOwnProperty.call(body, 'drawCount');
         const nextDraw = !hasDraw || body.drawCount == null ? null : Math.max(1, Math.floor(Number(body.drawCount)));

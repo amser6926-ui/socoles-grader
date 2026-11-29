@@ -17,6 +17,7 @@ import type { AssignmentWithQuestions, Rubric, QuestionSubmissionAttempt, Questi
 import { useAuth } from '@/features/auth/AuthProvider';
 import { DEFAULT_GRADING_OPTIONS } from '@/lib/api';
 import { attemptsForReview } from '@/lib/grading';
+import { attemptsRemaining, canStartAssignmentAttempt, finishedAttemptCount, isFinishedAssignmentStatus, isUnlimitedAttempts } from '@/lib/attempts';
 import { displayFeedback, formatNumber, m as ru, uiError } from '@/i18n';
 
 interface PlayerProps {
@@ -45,6 +46,8 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     const [submitting, setSubmitting] = useState(false);
     const [submitted, setSubmitted] = useState(false);
     const [isLocked, setIsLocked] = useState(false); // NEW
+    const [attemptGate, setAttemptGate] = useState<'work' | 'retry' | 'closed'>('work');
+    const [finishedCount, setFinishedCount] = useState(0);
     const [submitMsg, setSubmitMsg] = useState<string | null>(null); // status message
 
     // parent submission record & guard
@@ -98,9 +101,15 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
             if (sRes.ok) {
                 const all = await sRes.json();
                 const mine = (all || []).filter((s: any) => s.assignmentId === assignment.id);
-                const final = mine.find((s: any) => s.status === 'Submitted' || s.status === 'Auto-graded' || s.status === 'Needs review');
-                if (final) { setSubmission(final); setSubmitted(true); setIsLocked(true); return final; }
                 const inProg = mine.find((s: any) => s.status === 'In Progress');
+                const finished = finishedAttemptCount(mine);
+                const allowed = Number((assignment as { attemptsAllowed?: number }).attemptsAllowed ?? 3);
+                setFinishedCount(finished);
+                if (!inProg && finished > 0 && !canStartAssignmentAttempt(allowed, finished, false)) {
+                    const final = mine.find((s: any) => isFinishedAssignmentStatus(s.status));
+                    if (final) { setSubmission(final); setSubmitted(true); setIsLocked(true); setAttemptGate('closed'); return final; }
+                }
+                if (!inProg && finished > 0) { setAttemptGate('retry'); setIsLocked(true); return null; }
                 if (inProg) { setSubmission(inProg); return inProg; }
             }
             const body = { student: user?.name || 'student', assignment: assignment.title, date: new Date().toISOString(), grade: 0, status: 'In Progress' };
@@ -121,8 +130,9 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     const [showHint, setShowHint] = useState(false);
 
     const attemptsAllowed = (assignment as any)?.attemptsAllowed ?? 3;
+    const unlimitedAttempts = isUnlimitedAttempts(Number(attemptsAllowed));
     const attemptsUsed = currentQuestion ? (attemptMap[currentQuestion.id] || 0) : 0;
-    const attemptsLeft = Math.max(0, (Number(attemptsAllowed) || 0) - attemptsUsed);
+    const attemptsLeft = unlimitedAttempts ? null : Math.max(0, (Number(attemptsAllowed) || 0) - attemptsUsed);
     // enable submit only on last question
     const totalQuestions = assignment?.questions?.length || 0;
     const isOnLastQuestion = totalQuestions > 0 && activeIdx === (totalQuestions - 1);
@@ -160,11 +170,25 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
             try {
                 const sRes = await authFetch('/api/submissions?scope=mine');
                 if (!sRes.ok) return; const all = await sRes.json();
-                const existing = (all || []).find((s: any) => s.assignmentId === assignment.id && (s.status === 'Submitted' || s.status === 'Auto-graded' || s.status === 'Needs review'));
-                if (existing) {
-                    setSubmission(existing);
+                const mine = (all || []).filter((s: any) => s.assignmentId === assignment.id);
+                const inProg = mine.find((s: any) => s.status === 'In Progress');
+                const finished = finishedAttemptCount(mine);
+                const allowed = Number((assignment as { attemptsAllowed?: number }).attemptsAllowed ?? 3);
+                setFinishedCount(finished);
+                if (inProg) { setSubmission(inProg); setSubmitted(false); setIsLocked(false); setAttemptGate('work'); return; }
+                if (!canStartAssignmentAttempt(allowed, finished, false)) {
+                    const existing = mine.find((s: any) => isFinishedAssignmentStatus(s.status));
+                    if (existing) setSubmission(existing);
                     setSubmitted(true);
                     setIsLocked(true);
+                    setAttemptGate('closed');
+                    return;
+                }
+                if (finished > 0) {
+                    setSubmission(null);
+                    setSubmitted(false);
+                    setIsLocked(true);
+                    setAttemptGate('retry');
                 }
             } catch { /* ignore */ }
         }
@@ -183,11 +207,16 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                 if (sRes.ok) {
                     const all = await sRes.json();
                     const mine = (all || []).filter((s: any) => s.assignmentId === assignment.id);
-                    // Treat any graded/final statuses as final (lock)
-                    const final = mine.find((s: any) => s.status === 'Submitted' || s.status === 'Auto-graded' || s.status === 'Needs review');
-                    if (final) { setSubmission(final); setSubmitted(true); setIsLocked(true); return; }
-                    // Otherwise reuse existing in-progress
+                    const finished = finishedAttemptCount(mine);
+                    const allowed = Number((assignment as { attemptsAllowed?: number }).attemptsAllowed ?? 3);
                     const inProg = mine.find((s: any) => s.status === 'In Progress');
+                    setFinishedCount(finished);
+                    if (!inProg && !canStartAssignmentAttempt(allowed, finished, false)) {
+                        const final = mine.find((s: any) => isFinishedAssignmentStatus(s.status));
+                        if (final) { setSubmission(final); setSubmitted(true); setIsLocked(true); setAttemptGate('closed'); return; }
+                    }
+                    if (!inProg && finished > 0) { setAttemptGate('retry'); setIsLocked(true); return; }
+                    // Otherwise reuse existing in-progress
                     if (inProg) { setSubmission(inProg); return; }
                 }
                 // If nothing to reuse and not locked, create a new in-progress record
@@ -465,9 +494,8 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     async function runGrade() {
         if (!currentQuestion || isLocked) return;
         // Enforce attempts allowed (if 1, grading disabled)
-        if ((Number(attemptsAllowed) || 0) <= 1) return;
-        // Also block if no attempts left
-        if (attemptsLeft <= 0) return;
+        if (!unlimitedAttempts && (Number(attemptsAllowed) || 0) <= 1) return;
+        if (attemptsLeft != null && attemptsLeft <= 0) return;
         if (!previewMode) {
             await runServerGrade();
             return;
@@ -745,6 +773,37 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
         setGrade(null); setFeedback([]); setRubric({ syntax: 0, semantics: 0, results: 0 }); setSql('');
     }
 
+    async function startNewAttempt() {
+        if (previewMode || !assignment || !user?.token) return;
+        setSubmitting(true);
+        setSubmitMsg('');
+        try {
+            const res = await authFetch('/api/submissions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ assignment: assignment.title, date: new Date().toISOString(), grade: 0, status: 'In Progress' }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(uiError(data?.error, ru.errors.generic));
+            setSubmission(data);
+            setSubmitted(false);
+            setIsLocked(false);
+            setAttemptGate('work');
+            setSql('');
+            setGrade(null);
+            setFeedback([]);
+            setRubric({ syntax: 0, semantics: 0, results: 0 });
+            setAttemptMap({});
+            setQuestionDrafts({});
+            setQsIdByQuestion({});
+            setHistoryMap({});
+        } catch (e: unknown) {
+            setSubmitMsg(uiError(e, ru.errors.generic));
+        } finally {
+            setSubmitting(false);
+        }
+    }
+
     async function chooseVariant(variantId: string) {
         if (!assignment || !user?.token) return;
         const res = await authFetch('/api/submissions', {
@@ -799,7 +858,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                             <DifficultyChip value={currentQuestion.difficulty} size='small' />
                         )}
                         {currentQuestion?.pointsOverride != null ? <Chip size='small' label={ru.common.pts(currentQuestion.pointsOverride)} color='primary' /> : <Chip size='small' label={ru.common.pts(currentQuestion?.maxPoints ?? '—')} />}
-                        <Chip size='small' label={ru.player.attemptsLeft(attemptsLeft)} color={attemptsLeft > 0 ? 'default' : 'warning'} />
+                        <Chip size='small' label={unlimitedAttempts ? ru.assignments.unlimited : ru.player.attemptsLeft(attemptsLeft ?? 0)} color={!unlimitedAttempts && (attemptsLeft ?? 0) <= 0 ? 'warning' : 'default'} />
                     </Box>
                     {!!questionDetail && (
                         <Box sx={{ mb: 1 }}>
@@ -835,13 +894,19 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                         <CardHeader title={<Typography variant='subtitle2'>{ru.player.autoGrader}</Typography>} />
                         <CardContent>
                             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.25 }}>
-                                <Button onClick={runGrade} disabled={grading || !sql.trim() || (Number(attemptsAllowed) || 0) <= 1 || attemptsLeft <= 0} startIcon={<PlayArrowIcon />} variant='contained'>{grading ? ru.common.grading : ru.common.run}</Button>
+                                <Button onClick={runGrade} disabled={grading || !sql.trim() || isLocked || (!unlimitedAttempts && ((Number(attemptsAllowed) || 0) <= 1 || (attemptsLeft ?? 0) <= 0))} startIcon={<PlayArrowIcon />} variant='contained'>{grading ? ru.common.grading : ru.common.run}</Button>
                                 {!previewMode && <Button variant='outlined' startIcon={<DoneIcon />} disabled={!isOnLastQuestion || submitted || submitting || isLocked} onClick={submitAnswer}>{submitted ? ru.player.submitted : ru.common.submit}</Button>}
                             </Box>
                             {previewMode && <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: .75 }}>{ru.player.previewNotSaved}</Typography>}
-                            <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: .75 }}>{ru.player.attemptsMeta(Number(attemptsAllowed) || 0, attemptsUsed, attemptsLeft)}</Typography>
+                            <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: .75 }}>{unlimitedAttempts ? ru.player.retryUnlimited : ru.player.attemptsMeta(Number(attemptsAllowed) || 0, attemptsUsed, attemptsLeft ?? 0)}</Typography>
                             <Box sx={{ mt: 2 }}>
-                                {isLocked && <Typography variant='caption' color='error' sx={{ display: 'block', mb: .5 }}>{ru.player.locked}</Typography>}
+                                {attemptGate === 'retry' && (
+                                    <Box sx={{ mb: 1 }}>
+                                        <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: .5 }}>{unlimitedAttempts ? ru.player.retryUnlimited : ru.player.retryLeft(attemptsRemaining(Number(attemptsAllowed), finishedCount) ?? 0)}</Typography>
+                                        <Button size='small' variant='contained' disabled={submitting} onClick={() => { void startNewAttempt(); }}>{ru.player.startNew}</Button>
+                                    </Box>
+                                )}
+                                {attemptGate === 'closed' && <Typography variant='caption' color='error' sx={{ display: 'block', mb: .5 }}>{ru.player.locked}</Typography>}
                                 {!!submitMsg && <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: .5 }}>{submitMsg}</Typography>}
                                 <GradeDisplay grade={typeof grade === 'number' ? grade : null} denom={gradeDenom} />
                             </Box>

@@ -10,7 +10,7 @@ This repository includes an optional Keycloak container to make SSO login easy f
 - Valid redirect URIs (local):
   - http://localhost:3000/api/auth/callback/*
   - http://127.0.0.1:3000/api/auth/callback/*
-- Post logout redirect URI: http://localhost:3000/
+- Post logout redirect URIs: `http://localhost:3000/`, `http://localhost:3000`, `http://127.0.0.1:3000/`, `http://127.0.0.1:3000`
 
 No `/etc/hosts` entry is required. The browser uses `localhost:8080`; the frontend container uses `keycloak:8080` on the Docker network.
 
@@ -38,7 +38,7 @@ docker compose up -d
 
 Open the admin console at http://localhost:8080/ and login with the admin credentials. You’ll see the `socoles` realm and `socoles-frontend` client imported.
 
-The realm has no predefined users. Use the **Register** option on the Keycloak login page to create one.
+Public self-registration is off. Students do not get Keycloak accounts. Create the instructor in the admin console (Users → Add user) or set `KEYCLOAK_INSTRUCTOR_USERNAME` and `KEYCLOAK_INSTRUCTOR_PASSWORD` before `docker compose up`. The `keycloak-bootstrap` service applies the logout URIs, the display name `SAQML test`, and `registrationAllowed=false` to an existing realm without deleting the Keycloak volume.
 
 ## Russian login screens
 
@@ -52,7 +52,7 @@ The built-in Keycloak login theme already contains Russian strings, so no custom
 
 This export is applied only when Keycloak’s database is initialized. An existing realm is not updated by pulling this file. To turn Russian on for a realm that is already running, open the admin console → Realm settings → Localization, enable internationalization, add `ru` and `en`, and set the default locale to `ru`. Recreating the Keycloak volume also picks up the export, and it deletes realm users. Client secrets and admin passwords are unchanged.
 
-Keycloak account emails (password reset, verify email) follow the realm locale. SOCOLES course-invite mail is sent by the app, not by Keycloak.
+Keycloak account emails follow the realm locale. Student invite links are printed from the app. The academy install does not send them by email.
 
 ## Production notes
 

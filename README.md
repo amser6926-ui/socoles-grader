@@ -105,9 +105,9 @@ docker compose up -d
 
 ### 4. Sign in
 
-Open http://localhost:3000 and select a role. The local Keycloak realm has no predefined users. Select **Register** on the Keycloak login page to create a user.
+Open http://localhost:3000 and sign in as an instructor through Keycloak. Public self-registration is disabled. Create the instructor user in the Keycloak admin console, or set `KEYCLOAK_INSTRUCTOR_USERNAME` and `KEYCLOAK_INSTRUCTOR_PASSWORD` in `.env` before the first start. Then enter the `INSTRUCTOR_SIGNUP_CODE` from `.env`.
 
-After signing in as an instructor, enter the `INSTRUCTOR_SIGNUP_CODE` from `.env` to provision the instructor account. Students need to be added to an instructor's course or roster before they can access student work.
+Students are not Keycloak users and have no email in this product. The instructor uploads a UTF-8 semicolon list (see `examples/students-example.txt`) and hands out the invite links. A student sets a password from the link and later signs in with the personal number. The screen title is **SAQML test**. For an existing Windows install and an offline USB copy, follow `docs/perenos-i-ustanovka.md`. Do not run `docker compose down -v` when updating: that deletes course data.
 
 Optional: build images locally instead of pulling prebuilt ones:
 ```bash
