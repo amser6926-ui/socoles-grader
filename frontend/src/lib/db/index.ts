@@ -310,6 +310,7 @@ export async function initSchema() {
     // 0 means unlimited. Existing databases still have the old >= 1 check.
     await query(`ALTER TABLE assignments DROP CONSTRAINT IF EXISTS assignments_attempts_allowed_check;`).catch(() => { });
     await query(`ALTER TABLE assignments ADD CONSTRAINT assignments_attempts_allowed_check CHECK (attempts_allowed >= 0);`).catch(() => { });
+    await query(`ALTER TABLE assignments ADD COLUMN IF NOT EXISTS time_limit_minutes INT NOT NULL DEFAULT 10;`);
 
     await query(`CREATE TABLE IF NOT EXISTS submissions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -323,6 +324,7 @@ export async function initSchema() {
   );`);
 
     await query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS course_id UUID NULL REFERENCES courses(id) ON DELETE CASCADE;`);
+    await query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ;`);
     await query(`ALTER TABLE submissions ALTER COLUMN course_id SET DEFAULT current_setting('app.current_course', true)::uuid;`);
 
     // Add stable foreign key to assignments and backfill

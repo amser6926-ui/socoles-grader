@@ -13,8 +13,9 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import { formatDateTimeDDMMYYYYHHmm } from '@/lib/format';
 import type { AssignmentWithQuestions, QuestionSubmissionAttempt } from '@/lib/types';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { m as ru } from '@/i18n';
+import { formatNumber, m as ru } from '@/i18n';
 import { attemptsForReview } from '@/lib/grading';
+import { awardedPoints, maxPointsForAttempt } from '@/lib/attemptPoints';
 
 interface ReviewProps {
     assignmentId: string | null;
@@ -33,6 +34,7 @@ export default function StudentSubmissionReview({ assignmentId, onClose }: Revie
     const [attemptTab, setAttemptTab] = useState(0);
     const [historyOpen, setHistoryOpen] = useState(false);
     const [submissionId, setSubmissionId] = useState<string | null>(null);
+    const [overallGrade, setOverallGrade] = useState<number | null>(null);
     const [reviewRequests, setReviewRequests] = useState<Record<string, { id: string; comment: string; status: string; instructorReply?: string | null; replyAt?: string | null }>>({});
     const [messages, setMessages] = useState<Record<string, any[]>>({}); // questionId -> messages
     const [messageDraft, setMessageDraft] = useState('');
@@ -126,7 +128,10 @@ export default function StudentSubmissionReview({ assignmentId, onClose }: Revie
                     const list = await subs.json();
                     const mine = (list || []).filter((s: any) => s.assignmentId === assignment.id);
                     const final = mine.find((s: any) => ['Submitted', 'Auto-graded', 'Needs review'].includes(s.status));
-                    if (final?.id) setSubmissionId(final.id);
+                    if (final?.id) {
+                        setSubmissionId(final.id);
+                        setOverallGrade(typeof final.grade === 'number' ? final.grade : Number(final.grade));
+                    }
                 }
             } catch { /* ignore */ }
         })();
@@ -209,7 +214,7 @@ export default function StudentSubmissionReview({ assignmentId, onClose }: Revie
         <Card sx={{ display: 'flex', flexDirection: 'column', position: 'relative' }}>
             <CardHeader
                 title={<Typography variant='subtitle1'>{assignment.title}</Typography>}
-                subheader={<Typography variant='caption' color='text.secondary'>{ru.reviewStudent.questionOf(activeIdx + 1, questions.length)}{ru.reviewStudent.reviewMark}</Typography>}
+                subheader={<Typography variant='caption' color='text.secondary'>{ru.reviewStudent.questionOf(activeIdx + 1, questions.length)}{ru.reviewStudent.reviewMark}{overallGrade != null && Number.isFinite(overallGrade) ? ` · ${ru.common.grade}: ${formatNumber(overallGrade, 2)}${typeof assignment.points === 'number' ? '/' + formatNumber(assignment.points, 0) : ''}` : ''}</Typography>}
                 action={<Button size='small' onClick={onClose}>{ru.common.close}</Button>}
             />
             <CardContent sx={{ display: 'grid', gap: 2, gridTemplateColumns: { lg: '1fr 340px' } }}>
@@ -273,7 +278,14 @@ export default function StudentSubmissionReview({ assignmentId, onClose }: Revie
                 <Box sx={{ display: 'grid', gap: 2 }}>
                     <Card variant='outlined'>
                         <CardContent sx={{ pb: 1.5 }}>
-                            <GradeDisplay grade={typeof activeAttempt?.grade === 'number' ? activeAttempt.grade : null} denom={typeof activeAttempt?.grade === 'number' ? ((activeAttempt.grade <= 1) ? 1 : 10) : null} />
+                            <GradeDisplay grade={(() => {
+                                if (typeof activeAttempt?.grade !== 'number') return null;
+                                const full = Number(currentQuestion?.pointsOverride ?? currentQuestion?.maxPoints ?? 0);
+                                return awardedPoints(activeAttempt.grade, full, Number(assignment.attemptsAllowed) || 0, Number(activeAttempt.attempt) || 1);
+                            })()} denom={(() => {
+                                const full = Number(currentQuestion?.pointsOverride ?? currentQuestion?.maxPoints ?? 0);
+                                return maxPointsForAttempt(full, Number(assignment.attemptsAllowed) || 0, Number(activeAttempt?.attempt) || 1) || null;
+                            })()} />
                             <Divider sx={{ my: 1.5 }} />
                             <RubricBars rubric={{
                                 syntax: Number(activeAttempt?.rubric?.syntax ?? activeAttempt?.rubric?.correctness ?? 0),

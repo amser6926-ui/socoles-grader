@@ -84,9 +84,8 @@ export async function POST(req: NextRequest) {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(graderBody),
                 }, 25000);
-            } catch (e: unknown) {
-                const msg = e instanceof Error ? e.message : 'request failed';
-                return NextResponse.json({ error: graderErrorMessage(503, msg) }, { status: 502 });
+            } catch {
+                return NextResponse.json({ error: 'Autograder unavailable or timed out.' }, { status: 503 });
             }
             if (!resp.ok) {
                 const text = await resp.text().catch(() => '');

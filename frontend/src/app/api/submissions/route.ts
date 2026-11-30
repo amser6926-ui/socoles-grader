@@ -6,6 +6,7 @@ import { ensureDraw, readDrawAny } from '@/lib/drawAccess';
 import { canStartAssignmentAttempt, finishedAttemptCount, isFinishedAssignmentStatus } from '@/lib/attempts';
 import { activeStudentIdentity } from '@/lib/rosterAccess';
 import { chooseStudentKey } from '@/lib/studentIdentity';
+import { closeExpiredTests } from '@/lib/closeExpired';
 
 let initialized = false;
 async function ensureInit() { if (!initialized) { await initSchema(); initialized = true; } }
@@ -35,8 +36,9 @@ export async function GET(req: NextRequest) {
         const filterClause = studentParams
             ? 'AND student = ANY($1::text[])'
             : '';
+        await run(() => closeExpiredTests());
         const { rows } = await run(() => query(
-            `SELECT id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status
+            `SELECT id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status, started_at as "startedAt"
              FROM submissions
              WHERE owner_id = current_setting('app.current_instructor')::uuid
                AND course_id = current_setting('app.current_course', true)::uuid
@@ -95,7 +97,7 @@ export async function POST(req: Request) {
                 if (!effectiveStudent) return { error: 'student required', status: 400 as const };
                 if (!assignmentId) return { error: 'assignment required', status: 400 as const };
                 const { rows: existing } = await query<Submission>(
-                    `SELECT id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status
+                    `SELECT id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status, started_at as "startedAt"
                        FROM submissions
                       WHERE assignment_id=$1 AND student = ANY($2::text[]) AND status='In Progress'
                         AND owner_id = current_setting('app.current_instructor')::uuid
@@ -135,9 +137,9 @@ export async function POST(req: Request) {
                 }
                 try {
                     const { rows } = await query<Submission>(
-                        `INSERT INTO submissions (student, assignment, assignment_id, date, grade, status, owner_id)
-                         VALUES ($1,$2,$3,$4,$5,$6,current_setting('app.current_instructor')::uuid)
-                         RETURNING id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status`,
+                        `INSERT INTO submissions (student, assignment, assignment_id, date, grade, status, started_at, owner_id)
+                         VALUES ($1,$2,$3,$4,$5,$6,now(),current_setting('app.current_instructor')::uuid)
+                         RETURNING id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status, started_at as "startedAt"`,
                         [effectiveStudent, assignmentTitle, assignmentId, date || new Date().toISOString(), grade ?? 0, status || 'Pending']
                     );
                     return { row: rows[0] };
@@ -161,9 +163,9 @@ export async function POST(req: Request) {
         }
         if (!effectiveStudent) return NextResponse.json({ error: 'student required' }, { status: 400 });
         const { rows } = await run(() => query<Submission>(
-            `INSERT INTO submissions (student, assignment, assignment_id, date, grade, status, owner_id)
-             VALUES ($1,$2,$3,$4,$5,$6,current_setting('app.current_instructor')::uuid)
-             RETURNING id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status`,
+            `INSERT INTO submissions (student, assignment, assignment_id, date, grade, status, started_at, owner_id)
+             VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $6 = 'In Progress' THEN now() ELSE NULL END,current_setting('app.current_instructor')::uuid)
+             RETURNING id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status, started_at as "startedAt"`,
             [effectiveStudent, assignmentTitle, assignmentId, date || new Date().toISOString(), grade ?? 0, status || 'Pending']
         ));
         return NextResponse.json(rows[0]);

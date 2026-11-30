@@ -7,7 +7,7 @@ import { AuthBootClient } from './AuthBootClient';
 
 export const metadata: Metadata = {
   title: 'Программа для тестирования SQLAM',
-  description: 'Система проверки SQL для студентов и преподавателей',
+  description: 'Система проверки SQL для курсантов и преподавателей',
   icons: {
     icon: [
       { url: '/icons/sqlam-mark.svg', type: 'image/svg+xml' }

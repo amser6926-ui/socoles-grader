@@ -43,10 +43,10 @@ const PROTOCOL_LABELS: Record<string, string> = {
 /** CSV column names are a file protocol. This map is for on-screen headers only. */
 const CSV_HEADER_LABELS: Record<string, string> = {
     'Org Defined ID': 'ID в системе',
-    'Student': 'Студент',
+    'Student': 'Курсант',
     'Last Name': 'Фамилия',
     'First Name': 'Имя',
-    'Student ID': 'ID студента',
+    'Student ID': 'ID курсанта',
     'Q #': '№ вопроса',
     'Attempt #': '№ попытки',
     'Answer': 'Ответ',
@@ -136,8 +136,8 @@ export function difficultyLabel(value?: string | null): string {
 }
 
 export function roleLabel(role?: string | null, evaluator?: boolean): string {
-    if (role === 'student' && evaluator) return 'студент · ассистент';
-    if (role === 'student') return 'студент';
+    if (role === 'student' && evaluator) return 'курсант · ассистент';
+    if (role === 'student') return 'курсант';
     if (role === 'instructor') return 'преподаватель';
     return role || '';
 }

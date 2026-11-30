@@ -20,12 +20,13 @@ import StudentAssignmentPlayer from './StudentAssignmentPlayer';
 import StudentSubmissionReview from './StudentSubmissionReview';
 import { difficultyLabel, formatDue, m, ruWord } from '@/i18n';
 import { canStartAssignmentAttempt, finishedAttemptCount } from '@/lib/attempts';
+import { variantPublicNumber } from '@/lib/variantGroups';
 import { useAuth } from '@/features/auth/AuthProvider';
 import PageCard from '@/components/PageCard';
 import HeaderActions from '@/components/HeaderActions';
 import RefreshIcon from '@mui/icons-material/Refresh';
 
-interface AssignmentApi { id: string; title: string; course: string; difficulty: string; points: number; due: string; tags: string[]; questions?: { id: string }[]; published?: boolean; attemptsAllowed?: number }
+interface AssignmentApi { id: string; title: string; course: string; difficulty: string; points: number; due: string; tags: string[]; questions?: { id: string }[]; published?: boolean; attemptsAllowed?: number; variantId?: string; variants?: { id: string; label: string }[] }
 interface SubmissionApi { id: string; student: string; assignmentId: string; date: string; grade: number; status: string }
 
 type Tone = 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'error';
@@ -456,7 +457,13 @@ export default function StudentArea({ active }: { active: string }) {
             {/* Assignments */}
             {active === 's-assignments' && (
                 <PageCard
-                    headerTitle={m.student.assignments}
+                    headerTitle={(() => {
+                        const open = assignments.find((item) => item.id === playerAssignmentId);
+                        if (!open) return m.student.assignments;
+                        const chosen = open.variantId ? open.variants?.find((item) => item.id === open.variantId) : (open.variants?.length === 1 ? open.variants[0] : null);
+                        const number = variantPublicNumber(chosen?.label);
+                        return number ? `${open.title} · ${m.variants.numberTitle(number)}` : open.title;
+                    })()}
                     headerProps={{ height: 56 }}
                     headerActions={<HeaderActions actions={[{ key: 'refresh-assign', label: m.common.refresh, ariaLabel: m.student.refreshAssignments, icon: <RefreshIcon fontSize='small' />, onClick: () => { void loadData('manual'); } }]} />}
                     headerActionsVariant='plain'

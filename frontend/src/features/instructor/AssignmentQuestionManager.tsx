@@ -76,6 +76,7 @@ export default function AssignmentQuestionManager() {
     const [tags, setTags] = useState('');
     const [filter, setFilter] = useState('');
     const [attemptsAllowed, setAttemptsAllowed] = useState<number>(3);
+    const [timeLimitMinutes, setTimeLimitMinutes] = useState<number>(10);
     const [published, setPublished] = useState(false);
     const [drawEnabled, setDrawEnabled] = useState(false);
     const [copyCourseId, setCopyCourseId] = useState('');
@@ -110,6 +111,7 @@ export default function AssignmentQuestionManager() {
             due: due || '',
             tags: tags.split(',').map(t => t.trim()).filter(Boolean),
             attemptsAllowed: Number.isFinite(Number(attemptsAllowed)) ? Math.max(0, Math.floor(Number(attemptsAllowed))) : 3,
+            timeLimitMinutes: Math.max(1, Math.floor(Number(timeLimitMinutes) || 10)),
             published,
         };
         if (!payload.title) { setError(ru.assignments.titleRequired); setCreating(false); return; }
@@ -123,7 +125,7 @@ export default function AssignmentQuestionManager() {
             const a = await res.json();
             setAssignments(prev => [a, ...prev]);
             setSelectedId(a.id);
-            setTitle(''); setTags(''); setPoints(0); setDue(''); setAttemptsAllowed(3); setPublished(false);
+            setTitle(''); setTags(''); setPoints(0); setDue(''); setAttemptsAllowed(3); setTimeLimitMinutes(10); setPublished(false);
             setNote(ru.assignments.created);
             setView('list');
         } catch (e: any) { setError(uiError(e, ru.errors.createAssignment)); } finally { setCreating(false); }
@@ -135,6 +137,7 @@ export default function AssignmentQuestionManager() {
         setDue('');
         setTags('');
         setAttemptsAllowed(3);
+        setTimeLimitMinutes(10);
         setPublished(false);
         setError(null);
         setSelectedId(null);
@@ -148,6 +151,7 @@ export default function AssignmentQuestionManager() {
         setDue(a.due || '');
         setTags((a.tags || []).join(', '));
         setAttemptsAllowed((a as any).attemptsAllowed ?? 3);
+        setTimeLimitMinutes((a as any).timeLimitMinutes ?? 10);
         setPublished(!!(a as any).published);
         setDrawEnabled(Number((a as { drawCount?: number | null }).drawCount) > 0);
         setError(null);
@@ -169,6 +173,7 @@ export default function AssignmentQuestionManager() {
                     difficulty: difficulty || 'Beginner',
                     tags: tags.split(',').map(t => t.trim()).filter(Boolean),
                     attemptsAllowed: Number.isFinite(Number(attemptsAllowed)) ? Math.max(0, Math.floor(Number(attemptsAllowed))) : 3,
+                    timeLimitMinutes: Math.max(1, Math.floor(Number(timeLimitMinutes) || 10)),
                     published,
                     drawCount: drawEnabled ? 5 : null,
                 })
@@ -316,6 +321,7 @@ export default function AssignmentQuestionManager() {
                             <TextField label={ru.assignments.tags} value={tags} onChange={e => setTags(e.target.value)} variant='outlined' size='small' />
                             <TextField label={ru.assignments.attemptsAllowed} type='number' value={attemptsAllowed} onChange={e => setAttemptsAllowed(Math.max(0, Math.floor(Number(e.target.value) || 0)))} variant='outlined' size='small' disabled={attemptsAllowed <= 0} inputProps={{ min: 0, step: 1 }} helperText={ru.assignments.attemptsHelp} />
                             <FormControlLabel control={<Switch checked={attemptsAllowed <= 0} onChange={(_, v) => setAttemptsAllowed(v ? 0 : 1)} size='small' />} label={ru.assignments.unlimited} sx={{ alignSelf: 'center' }} />
+                            <TextField label={ru.assignments.timeLimit} type='number' value={timeLimitMinutes} onChange={e => setTimeLimitMinutes(Math.max(1, Math.floor(Number(e.target.value) || 1)))} variant='outlined' size='small' inputProps={{ min: 1, step: 1 }} />
                         </Box>
                         <FormControlLabel
                             control={<Switch checked={published} onChange={(_, v) => setPublished(v)} size='small' />}

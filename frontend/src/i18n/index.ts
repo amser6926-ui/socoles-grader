@@ -12,7 +12,7 @@ export {
 } from './labels';
 export { formatDateTimeDDMMYYYYHHmm, formatDue, formatNumber, formatPercent } from '@/lib/format';
 
-/** Russian cardinal plural: 1 студент, 2 студента, 5 студентов. */
+/** Russian cardinal plural: 1 курсант, 2 курсанта, 5 курсантов. */
 export function ruCount(n: number, one: string, few: string, many: string): string {
     return `${n} ${ruWord(n, one, few, many)}`;
 }

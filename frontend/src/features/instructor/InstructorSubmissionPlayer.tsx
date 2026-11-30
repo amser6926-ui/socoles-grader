@@ -7,6 +7,7 @@ import SqlEditor from '@/components/SqlEditor';
 import RubricBars from '@/components/RubricBars';
 import FeedbackList from '@/components/FeedbackList';
 import GradeDisplay from '@/components/GradeDisplay';
+import { awardedPoints, maxPointsForAttempt } from '@/lib/attemptPoints';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import DifficultyChip from '@/components/DifficultyChip';
@@ -202,7 +203,16 @@ export default function InstructorSubmissionPlayer({ assignmentId, submission, o
                 <Box sx={{ display: 'grid', gap: 2 }}>
                     <Card variant='outlined' sx={{ '&:first-of-type': { mt: { xs: 1, lg: 0 } } }}>
                         <CardContent sx={{ pb: 1.5 }}>
-                            <GradeDisplay grade={typeof currentAttempt?.grade === 'number' ? currentAttempt.grade : null} denom={typeof currentAttempt?.grade === 'number' ? ((currentAttempt.grade <= 1) ? 1 : 10) : null} />
+                            <GradeDisplay grade={(() => {
+                                if (typeof currentAttempt?.grade !== 'number') return null;
+                                const meta = assignment?.questions?.find(q => q.id === (activeQuestion as { questionId?: string })?.questionId);
+                                const full = Number(meta?.pointsOverride ?? meta?.maxPoints ?? 0);
+                                return awardedPoints(currentAttempt.grade, full, Number(assignment?.attemptsAllowed) || 0, Number(currentAttempt.attempt) || 1);
+                            })()} denom={(() => {
+                                const meta = assignment?.questions?.find(q => q.id === (activeQuestion as { questionId?: string })?.questionId);
+                                const full = Number(meta?.pointsOverride ?? meta?.maxPoints ?? 0);
+                                return maxPointsForAttempt(full, Number(assignment?.attemptsAllowed) || 0, Number(currentAttempt?.attempt) || 1) || null;
+                            })()} />
                             <Divider sx={{ my: 1.5 }} />
                             <RubricBars rubric={{
                                 syntax: Number(currentAttempt?.rubric?.syntax ?? currentAttempt?.rubric?.correctness ?? 0),

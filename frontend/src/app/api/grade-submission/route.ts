@@ -4,6 +4,7 @@ import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 import { GradeSubmissionRequest, GradeSubmissionResponse, PerQuestionGradeResult, QuestionRubric } from '@/lib/types';
 import { questionIdsForGrading } from '@/lib/drawAccess';
 import { feedbackForFailedGrade, graderErrorMessage, referenceQueries, studentGraderPayload } from '@/lib/grading';
+import { awardedPoints } from '@/lib/attemptPoints';
 
 let initialized = false;
 async function ensureInit() { if (!initialized) { await initSchema(); initialized = true; } }
@@ -38,11 +39,16 @@ async function gradeSubmissionCore(instructorId: string, submissionId: string, c
         if (!subRes.rows.length) throw new Error('Submission not found');
         const submission = subRes.rows[0];
         if (!submission.assignmentId) throw new Error('Assignment not found for submission');
-        interface RawQuestionRow { id: string; title: string; model_sql: string; model_queries: string[] | null; init_sql: string | null; use_default_grading: boolean | null; grading_options: Record<string, unknown> | null }
+        const { rows: limitRows } = await query<{ attemptsAllowed: number }>(
+            `SELECT attempts_allowed as "attemptsAllowed" FROM assignments WHERE id=$1`,
+            [submission.assignmentId]
+        );
+        const attemptsAllowed = limitRows[0]?.attemptsAllowed ?? 1;
+        interface RawQuestionRow { id: string; title: string; max_points: number; model_sql: string; model_queries: string[] | null; init_sql: string | null; use_default_grading: boolean | null; grading_options: Record<string, unknown> | null }
         const allowedIds = await questionIdsForGrading(submission.assignmentId, submission.student);
         if (allowedIds && allowedIds.length === 0) throw new Error('variant not chosen');
         const { rows: questionRows } = await query<RawQuestionRow>(
-            `SELECT q.id, q.title, q.model_sql, q.model_queries, q.init_sql, q.use_default_grading, q.grading_options
+            `SELECT q.id, q.title, COALESCE(aq.points_override, q.max_points) as max_points, q.model_sql, q.model_queries, q.init_sql, q.use_default_grading, q.grading_options
              FROM assignment_questions aq JOIN questions q ON q.id = aq.question_id
              WHERE aq.assignment_id=$1 AND aq.owner_id = current_setting('app.current_instructor')::uuid
              ORDER BY aq.position ASC`, [submission.assignmentId]
@@ -72,13 +78,14 @@ async function gradeSubmissionCore(instructorId: string, submissionId: string, c
             let rb: QuestionRubric | null = null; // holds parsed rubric for this question iteration
             const qs = qsByQ[q.id];
             const title = q.title || q.id;
-            // If no answer captured or empty SQL, flag as needs review
+            const attemptNo = Math.max(1, Number(qs?.attempt) || 1);
+            const fullPoints = Number(q.max_points) || 0;
+            // An empty answer is zero points and still finishes. It is not left without a score.
             if (!qs || !qs.sql || !String(qs.sql).trim()) {
-                anyErrors = true;
                 if (qs) {
-                    await query(`UPDATE question_submissions SET status='Needs review' WHERE id=$1`, [qs.id]);
+                    await query(`UPDATE question_submissions SET grade=0, status='Auto-graded', feedback=$2 WHERE id=$1`, [qs.id, ['Пустой ответ.']]);
                 }
-                perQuestion.push({ questionId: q.id, id: qs?.id, title, grade: null, status: 'Needs review', error: 'No answer provided' });
+                perQuestion.push({ questionId: q.id, id: qs?.id, title, grade: 0, status: 'Auto-graded', error: 'No answer provided' });
                 continue;
             }
 
@@ -92,9 +99,9 @@ async function gradeSubmissionCore(instructorId: string, submissionId: string, c
 
             if (!modelQueries.length) {
                 anyErrors = true;
-                status = 'Needs review';
                 error = 'This question has no model query.';
                 feedback = feedbackForFailedGrade([], error);
+                gradeVal = typeof qs.grade === 'number' && Number.isFinite(qs.grade) ? qs.grade : 0;
             } else try {
                 const payload = studentGraderPayload({
                     studentLabel: submission.student,
@@ -151,18 +158,24 @@ async function gradeSubmissionCore(instructorId: string, submissionId: string, c
                 } catch { /* ignore parse errors */ }
                 if (g === null) {
                     anyErrors = true;
-                    status = 'Needs review';
                     if (!fb.length) fb = feedbackForFailedGrade([], 'The grader returned no score.');
                     error = error || 'The grader returned no score.';
+                    gradeVal = typeof qs.grade === 'number' && Number.isFinite(qs.grade) ? qs.grade : 0;
+                } else {
+                    gradeVal = g;
                 }
-                gradeVal = g;
                 feedback = fb;
             } catch (e: unknown) {
-                anyErrors = true;
-                status = 'Needs review';
                 error = e instanceof Error ? e.message : 'Auto-grading failed';
                 feedback = feedbackForFailedGrade(feedback, error);
+                gradeVal = typeof qs.grade === 'number' && Number.isFinite(qs.grade) ? qs.grade : 0;
             }
+            if (gradeVal == null || !Number.isFinite(gradeVal)) gradeVal = 0;
+            // Keep the stored question grade as a 0–1 fraction. Points are applied once, below.
+            if (gradeVal > 1 && fullPoints > 1) gradeVal = Math.max(0, Math.min(1, gradeVal / fullPoints));
+            else gradeVal = Math.max(0, Math.min(1, gradeVal));
+            const points = awardedPoints(gradeVal, fullPoints, attemptsAllowed, attemptNo);
+            status = 'Auto-graded';
 
             // Persist result back into question_submissions 
             try {
@@ -180,13 +193,14 @@ async function gradeSubmissionCore(instructorId: string, submissionId: string, c
                 status = 'Needs review';
             }
 
-            perQuestion.push({ questionId: q.id, id: qs.id, title, grade: gradeVal, status, error });
+            perQuestion.push({ questionId: q.id, id: qs.id, title, grade: points, status, error });
         }
 
         // Compute overall grade as SUM of numeric per-question results
-        const numericGrades = perQuestion.map(r => r.grade).filter((g): g is number => typeof g === 'number' && isFinite(g));
-        const total = numericGrades.reduce((a, b) => a + (b || 0), 0);
-        const finalStatus = anyErrors ? 'Needs review' : 'Auto-graded';
+        const numericGrades = perQuestion.map(r => (typeof r.grade === 'number' && isFinite(r.grade) ? r.grade : 0));
+        const total = numericGrades.reduce((a, b) => a + b, 0);
+        const finalStatus = 'Auto-graded';
+        void anyErrors;
         const subUpd = await query<{ id: string; student: string; assignmentId: string; date: string; grade: number; status: string }>(
             `UPDATE submissions SET grade=$2, status=$3 WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid
              RETURNING id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status`, [submissionId, total, finalStatus]

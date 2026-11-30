@@ -19,6 +19,7 @@ import { DEFAULT_GRADING_OPTIONS } from '@/lib/api';
 import { attemptsForReview } from '@/lib/grading';
 import { attemptsRemaining, canStartAssignmentAttempt, finishedAttemptCount, isFinishedAssignmentStatus, isUnlimitedAttempts } from '@/lib/attempts';
 import { variantPublicNumber } from '@/lib/variantGroups';
+import { awardedPoints, maxPointsForAttempt } from '@/lib/attemptPoints';
 import { displayFeedback, formatNumber, m as ru, uiError } from '@/i18n';
 
 interface PlayerProps {
@@ -54,6 +55,8 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     // parent submission record & guard
     const [submission, setSubmission] = useState<{ id: string; grade?: number; status?: string; assignment?: string; student?: string } | null>(null);
     const creatingSubmissionRef = useRef(false);
+    const finishingRef = useRef(false);
+    const [clock, setClock] = useState(() => Date.now());
     const restoredRef = useRef(false); // track if we've restored the active question once
     const pendingDraftRef = useRef<null | { questionId: string; sql: string; grade: number | null; feedback: string[]; rubric: Rubric; status: string }>(null);
 
@@ -715,18 +718,38 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     async function submitAnswer() {
         if (previewMode) return; // disabled in preview
         if (isLocked) return; // already locked
-        if (!assignment || !currentQuestion || !user || submitting || !submission) return;
-        // Enforce: can only submit on last question
-        const tq = assignment?.questions?.length || 0;
-        if (activeIdx !== (tq - 1)) return;
+        if (!assignment || !user || finishingRef.current) return;
+        finishingRef.current = true;
         setSubmitting(true);
         setSubmitMsg(ru.common.submitting);
         try {
-            // Save current question
+            let activeSubmission = submission;
+            if (!activeSubmission) {
+                const created = await authFetch('/api/submissions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignment: assignment.title, date: new Date().toISOString(), grade: 0, status: 'In Progress' }) });
+                if (!created.ok) throw new Error(uiError('Failed to start grading', ru.errors.startGrading));
+                activeSubmission = await created.json();
+                setSubmission(activeSubmission);
+            }
+            if (currentQuestion && activeSubmission) {
+                await authFetch('/api/question-submissions', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        submissionId: activeSubmission.id,
+                        assignmentId: assignment.id,
+                        questionId: currentQuestion.id,
+                        sql: sql || '',
+                        grade: null,
+                        status: 'Draft',
+                        feedback: [],
+                        incrementAttempt: false,
+                    }),
+                });
+            }
             await saveDraftFor(currentQuestion);
             setSubmitMsg(ru.player.submittingStart);
             // Start async grading job
-            const start = await authFetch('/api/grade-submission', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ submissionId: submission.id, async: true }) });
+            const start = await authFetch('/api/grade-submission', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ submissionId: activeSubmission?.id, async: true }) });
             if (!start.ok) throw new Error(uiError('Failed to start grading', ru.errors.startGrading));
             const started = await start.json();
             const jobId: string | undefined = started?.jobId;
@@ -755,13 +778,32 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
             setSubmitted(true);
             setIsLocked(true);
             setSubmitMsg(final.status === 'Needs review' ? ru.player.completedIssues : ru.player.autoComplete);
-            if (onSubmitted) onSubmitted({ ...submission, grade: final?.submission?.grade ?? 0, status: final?.status || 'Auto-graded' });
+            if (onSubmitted && activeSubmission?.id) onSubmitted({ id: activeSubmission.id, grade: final?.submission?.grade ?? 0, status: final?.status || 'Auto-graded' });
             // Optionally close after a short delay
             setTimeout(() => { onClose(); }, 1000);
         } catch (e: any) {
+            finishingRef.current = false;
             setSubmitMsg(uiError(e, ru.errors.submit));
         } finally { setSubmitting(false); }
     }
+
+    useEffect(() => {
+        if (previewMode || isLocked || submitted) return;
+        const startedAt = (submission as { startedAt?: string } | null)?.startedAt;
+        if (!startedAt || !assignment) return;
+        const limitMs = Math.max(1, Number((assignment as { timeLimitMinutes?: number }).timeLimitMinutes) || 10) * 60_000;
+        const end = new Date(startedAt).getTime() + limitMs;
+        const tick = () => {
+            const current = Date.now();
+            setClock(current);
+            if (current >= end) void submitAnswer();
+        };
+        tick();
+        const id = window.setInterval(tick, 1000);
+        return () => window.clearInterval(id);
+        // The clock must follow the server start time, not a pauseable local timer.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [submission?.id, (submission as { startedAt?: string } | null)?.startedAt, assignment?.id, previewMode, isLocked, submitted]);
 
     function next() {
         saveDraftFor(currentQuestion);
@@ -836,8 +878,20 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
         );
     }
 
-    // Determine denominator for display purposes
-    const gradeDenom = typeof grade === 'number' ? (grade <= 1 ? 1 : 10) : null;
+    const fullQuestionPoints = Number(currentQuestion?.pointsOverride ?? currentQuestion?.maxPoints ?? 0);
+    const scoredAttempt = Math.max(1, attemptsUsed || 1);
+    const attemptCap = maxPointsForAttempt(fullQuestionPoints, Number(attemptsAllowed) || 0, unlimitedAttempts ? 1 : Math.min(scoredAttempt, Math.max(1, Number(attemptsAllowed) || 1)));
+    const shownPoints = typeof grade === 'number' ? awardedPoints(grade, fullQuestionPoints, Number(attemptsAllowed) || 0, scoredAttempt) : null;
+    const variantList = (assignment as unknown as { variants?: { id: string; label: string }[] }).variants || [];
+    const variantId = (assignment as { variantId?: string }).variantId;
+    const chosenVariant = variantId
+        ? variantList.find((item) => item.id === variantId) || null
+        : variantList.length === 1 ? variantList[0] : null;
+    const variantNumber = variantPublicNumber(chosenVariant?.label);
+    const startedAt = (submission as { startedAt?: string } | null)?.startedAt;
+    const limitMs = Math.max(1, Number((assignment as { timeLimitMinutes?: number }).timeLimitMinutes) || 10) * 60_000;
+    const remainingSec = startedAt ? Math.max(0, Math.ceil((new Date(startedAt).getTime() + limitMs - clock) / 1000)) : Math.ceil(limitMs / 1000);
+    const remainingLabel = `${String(Math.floor(remainingSec / 60)).padStart(2, '0')}:${String(remainingSec % 60).padStart(2, '0')}`;
 
     return (
         <Card sx={{ display: 'flex', flexDirection: 'column', position: 'relative' }}>
@@ -847,8 +901,8 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                 </Box>
             )}
             <CardHeader
-                title={<Typography variant='subtitle1'>{assignment.title}</Typography>}
-                subheader={<Typography variant='caption' color='text.secondary'>{ru.player.questionOf(activeIdx + 1, assignment.questions.length)}{previewMode && ru.player.previewSuffix}</Typography>}
+                title={<Typography variant='subtitle1'>{assignment.title}{variantNumber ? ` · ${ru.variants.numberTitle(variantNumber)}` : ''}</Typography>}
+                subheader={<Typography variant='caption' color='text.secondary'>{ru.player.questionOf(activeIdx + 1, assignment.questions.length)}{!previewMode && !isLocked ? ` · ${ru.player.timeLeft(remainingLabel)}` : ''}{previewMode && ru.player.previewSuffix}</Typography>}
                 action={!previewMode ? <Button size='small' onClick={handleClose}>{ru.common.close}</Button> : undefined}
             />
             <CardContent sx={{ display: 'grid', gap: 2, gridTemplateColumns: { lg: '1fr 340px' } }}>
@@ -858,7 +912,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                         {currentQuestion?.difficulty && (
                             <DifficultyChip value={currentQuestion.difficulty} size='small' />
                         )}
-                        {currentQuestion?.pointsOverride != null ? <Chip size='small' label={ru.common.pts(currentQuestion.pointsOverride)} color='primary' /> : <Chip size='small' label={ru.common.pts(currentQuestion?.maxPoints ?? '—')} />}
+                        <Chip size='small' color='primary' label={ru.common.pts(attemptCap)} />
                         <Chip size='small' label={unlimitedAttempts ? ru.assignments.unlimited : ru.player.attemptsLeft(attemptsLeft ?? 0)} color={!unlimitedAttempts && (attemptsLeft ?? 0) <= 0 ? 'warning' : 'default'} />
                     </Box>
                     {!!questionDetail && (
@@ -896,10 +950,11 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                         <CardContent>
                             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.25 }}>
                                 <Button onClick={runGrade} disabled={grading || !sql.trim() || isLocked || (!unlimitedAttempts && ((Number(attemptsAllowed) || 0) <= 1 || (attemptsLeft ?? 0) <= 0))} startIcon={<PlayArrowIcon />} variant='contained'>{grading ? ru.common.grading : ru.common.run}</Button>
-                                {!previewMode && <Button variant='outlined' startIcon={<DoneIcon />} disabled={!isOnLastQuestion || submitted || submitting || isLocked} onClick={submitAnswer}>{submitted ? ru.player.submitted : ru.common.submit}</Button>}
+                                {!previewMode && <Button variant='outlined' startIcon={<DoneIcon />} disabled={submitted || submitting || isLocked} onClick={submitAnswer}>{submitted ? ru.player.submitted : ru.player.finishTest}</Button>}
                             </Box>
                             {previewMode && <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: .75 }}>{ru.player.previewNotSaved}</Typography>}
                             <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: .75 }}>{unlimitedAttempts ? ru.player.retryUnlimited : ru.player.attemptsMeta(Number(attemptsAllowed) || 0, attemptsUsed, attemptsLeft ?? 0)}</Typography>
+                            {!previewMode && !isLocked && <Typography variant='caption' color='text.secondary' sx={{ display: 'block' }}>{ru.player.timeKeepsGoing}</Typography>}
                             <Box sx={{ mt: 2 }}>
                                 {attemptGate === 'retry' && (
                                     <Box sx={{ mb: 1 }}>
@@ -909,7 +964,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                                 )}
                                 {attemptGate === 'closed' && <Typography variant='caption' color='error' sx={{ display: 'block', mb: .5 }}>{ru.player.locked}</Typography>}
                                 {!!submitMsg && <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: .5 }}>{submitMsg}</Typography>}
-                                <GradeDisplay grade={typeof grade === 'number' ? grade : null} denom={gradeDenom} />
+                                <GradeDisplay grade={shownPoints} denom={attemptCap || null} label={ru.player.pointScore} />
                             </Box>
                             <Divider sx={{ my: 1.5 }} />
                             <RubricBars rubric={rubric} />
@@ -984,7 +1039,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                 </Box>
             </CardContent>
             <CardActions sx={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
-                <Typography variant='caption' color='text.secondary'>{ru.player.progress(activeIdx + 1, assignment.questions.length)}{submitted && !previewMode && ru.player.submittedShort}{isLocked && !previewMode && ru.player.lockedShort}{previewMode && ru.player.previewOnly}</Typography>
+                <Typography variant='caption' color='text.secondary'>{submitted && !previewMode && ru.player.submittedShort}{isLocked && !previewMode && ru.player.lockedShort}{previewMode && ru.player.previewOnly}</Typography>
             </CardActions>
         </Card>
     );

@@ -33,7 +33,7 @@ export async function GET(req: Request) {
             }
         }
         if (!rosterActive) return NextResponse.json({ error: 'access revoked' }, { status: 403 });
-        const baseSql = `SELECT a.id, a.title, c.name as course, a.difficulty, a.points, a.due, a.tags, a.attempts_allowed as "attemptsAllowed", a.published, a.draw_count as "drawCount"
+        const baseSql = `SELECT a.id, a.title, c.name as course, a.difficulty, a.points, a.due, a.tags, a.attempts_allowed as "attemptsAllowed", a.time_limit_minutes as "timeLimitMinutes", a.published, a.draw_count as "drawCount"
                         FROM assignments a
                         JOIN courses c ON c.id = a.course_id
                         WHERE a.owner_id = current_setting('app.current_instructor')::uuid
@@ -126,20 +126,21 @@ export async function POST(req: Request) {
         const payload = verifyJwt(token);
         if (!payload) { console.error('[assignments.POST] invalid token'); return NextResponse.json({ error: 'invalid token' }, { status: 401 }); }
         const body: NewAssignmentPayload & { attemptsAllowed?: number } = await req.json();
-        const { title, difficulty, points, due, tags, attemptsAllowed, published } = body;
+        const { title, difficulty, points, due, tags, attemptsAllowed, timeLimitMinutes, published } = body;
         if (!title) return NextResponse.json({ error: 'Title required' }, { status: 400 });
         const minAttempts = normalizeAttemptsAllowed(attemptsAllowed, 3);
+        const minutes = Math.max(1, Math.floor(Number(timeLimitMinutes) || 10));
         const { rows } = await withInstructorContext(payload.sub, () => query<Assignment>(
             `WITH ins AS (
-                INSERT INTO assignments (title, difficulty, points, due, tags, attempts_allowed, published, owner_id)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,current_setting('app.current_instructor')::uuid)
+                INSERT INTO assignments (title, difficulty, points, due, tags, attempts_allowed, time_limit_minutes, published, owner_id)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,current_setting('app.current_instructor')::uuid)
                 RETURNING *
              )
              SELECT ins.id, ins.title, c.name as course, ins.difficulty, ins.points, ins.due, ins.tags,
-                    ins.attempts_allowed as "attemptsAllowed", ins.published
+                    ins.attempts_allowed as "attemptsAllowed", ins.time_limit_minutes as "timeLimitMinutes", ins.published
                FROM ins
                JOIN courses c ON c.id = ins.course_id`,
-            [title, difficulty || 'Beginner', points || 0, due || '', Array.isArray(tags) ? tags : [], minAttempts, published === true]
+            [title, difficulty || 'Beginner', points || 0, due || '', Array.isArray(tags) ? tags : [], minAttempts, minutes, published === true]
         ));
         return NextResponse.json(rows[0]);
     } catch (e) {
@@ -156,7 +157,7 @@ export async function PATCH(req: Request) {
         const payload = verifyJwt(token);
         if (!payload) { console.error('[assignments.PATCH] invalid token'); return NextResponse.json({ error: 'invalid token' }, { status: 401 }); }
         const body: Partial<AssignmentPatch> & { drawCount?: number | null } = await req.json();
-        const { id, title, difficulty, points, due, tags, attemptsAllowed, published } = body || {};
+        const { id, title, difficulty, points, due, tags, attemptsAllowed, timeLimitMinutes, published } = body || {};
         if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
         const nextTitle = title === undefined ? null : title;
         const nextDifficulty = difficulty === undefined ? null : difficulty;
@@ -167,6 +168,9 @@ export async function PATCH(req: Request) {
             ? null
             : normalizeAttemptsAllowed(attemptsAllowed, 0);
         const nextPublished = published === undefined ? null : !!published;
+        const nextMinutes = timeLimitMinutes === undefined || timeLimitMinutes === null
+            ? null
+            : Math.max(1, Math.floor(Number(timeLimitMinutes) || 10));
         const hasDraw = !!body && Object.prototype.hasOwnProperty.call(body, 'drawCount');
         const nextDraw = !hasDraw || body.drawCount == null ? null : Math.max(1, Math.floor(Number(body.drawCount)));
         const { rows } = await withInstructorContext(payload.sub, () => query<Assignment>(
@@ -178,18 +182,19 @@ export async function PATCH(req: Request) {
                     due=COALESCE($5, due),
                     tags=COALESCE($6, tags),
                     attempts_allowed=COALESCE($7, attempts_allowed),
-                    published=COALESCE($8, published),
-                    draw_count=CASE WHEN $9::boolean THEN $10::int ELSE draw_count END
+                    time_limit_minutes=COALESCE($8, time_limit_minutes),
+                    published=COALESCE($9, published),
+                    draw_count=CASE WHEN $10::boolean THEN $11::int ELSE draw_count END
                 WHERE id=$1
                   AND owner_id = current_setting('app.current_instructor')::uuid
                   AND course_id = current_setting('app.current_course', true)::uuid
                 RETURNING *
              )
              SELECT upd.id, upd.title, c.name as course, upd.difficulty, upd.points, upd.due, upd.tags,
-                    upd.attempts_allowed as "attemptsAllowed", upd.published, upd.draw_count as "drawCount"
+                    upd.attempts_allowed as "attemptsAllowed", upd.time_limit_minutes as "timeLimitMinutes", upd.published, upd.draw_count as "drawCount"
                FROM upd
                JOIN courses c ON c.id = upd.course_id`,
-            [id, nextTitle, nextDifficulty, nextPoints, nextDue, nextTags, nextAttemptsAllowed, nextPublished, hasDraw, nextDraw]
+            [id, nextTitle, nextDifficulty, nextPoints, nextDue, nextTags, nextAttemptsAllowed, nextMinutes, nextPublished, hasDraw, nextDraw]
         ));
         if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
         return NextResponse.json(rows[0]);

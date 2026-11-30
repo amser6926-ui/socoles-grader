@@ -264,10 +264,11 @@ export default function AppShell() {
                 [`& .MuiDrawer-paper`]: { width: drawerWidth, boxSizing: 'border-box' }
             }}>
                 <Toolbar />
-                <Box sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                    <Box component="img" src="/icons/sqlam-mark.svg" alt={m.brand.logoAlt} sx={{ height: 40, width: 40, display: 'block' }} />
+                <Box sx={{ px: 2, py: 1.5, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                    <Avatar src={role === 'student' ? '/icons/reading-book.png' : '/icons/teacher.png'} alt={role === 'student' ? m.nav.studentAlt : m.nav.instructorAlt} sx={{ width: 56, height: 56, bgcolor: 'secondary.main' }} />
                     <Box sx={{ minWidth: 0 }}>
-                        <Typography fontWeight={600} sx={{ lineHeight: 1.25 }}>{m.brand.name}</Typography>
+                        <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2, overflowWrap: 'anywhere' }}>{user?.name || '—'}</Typography>
+                        <Typography variant="body1" color="text.secondary">{roleLabel(role, user?.evaluator)}</Typography>
                     </Box>
                 </Box>
                 <Divider />
@@ -343,8 +344,8 @@ export default function AppShell() {
                                     gap: 0.5,
                                     overflow: 'hidden',
                                     transition: 'background .2s, transform .15s',
-                                    ...(isActive && { background: 'rgba(255,255,255,0.08)' }),
-                                    '&:hover': { background: isActive ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.06)' },
+                                    ...(isActive && { background: 'linear-gradient(90deg, rgba(21,101,192,0.16), rgba(79,195,247,0.20))' }),
+                                    '&:hover': { background: isActive ? 'linear-gradient(90deg, rgba(21,101,192,0.24), rgba(79,195,247,0.28))' : 'rgba(255,255,255,0.06)' },
                                     '&:before': isActive ? {
                                         content: '""',
                                         position: 'absolute',
@@ -353,7 +354,7 @@ export default function AppShell() {
                                         bottom: 4,
                                         width: 4,
                                         borderRadius: 2,
-                                        background: 'linear-gradient(180deg,#4e54c8,#8f94fb)'
+                                        background: 'linear-gradient(180deg,#1565C0,#4FC3F7)'
                                     } : undefined
                                 }}
                             >
@@ -370,13 +371,6 @@ export default function AppShell() {
                         );
                     })}
                 </List>
-                <Box sx={{ mt: 'auto', p: 2, display: 'flex', alignItems: 'center', gap: 1.25, opacity: 0.9 }}>
-                    <Avatar src={role === 'student' ? '/icons/reading-book.png' : '/icons/teacher.png'} alt={role === 'student' ? m.nav.studentAlt : m.nav.instructorAlt} sx={{ width: 36, height: 36, bgcolor: 'secondary.main' }} />
-                    <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="body2" sx={{ maxWidth: 180, fontWeight: 600, whiteSpace: 'normal', lineHeight: 1.25, overflowWrap: 'anywhere' }}>{user?.name}</Typography>
-                        <Typography variant="caption" color="text.secondary">{roleLabel(role, user?.evaluator)}</Typography>
-                    </Box>
-                </Box>
             </Drawer>
 
             <Box component="main" sx={{ flexGrow: 1 }}>

@@ -76,7 +76,7 @@ export function parseRosterText(text: string): RosterParseResult {
         });
     });
 
-    if (!rows.length && !errors.length) errors.push('В файле нет студентов');
+    if (!rows.length && !errors.length) errors.push('В файле нет курсантов');
     return { rows, errors };
 }
 
