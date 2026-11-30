@@ -26,7 +26,7 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import type { Assignment, AssignmentWithQuestions, Question } from '@/lib/types';
 import DifficultyChip from '@/components/DifficultyChip';
 import { m as ru, statusLabel, uiError } from '@/i18n';
-import { groupLinkedByVariant } from '@/lib/variantGroups';
+import { variantPublicNumber } from '@/lib/variantGroups';
 
 interface PickerProps {
     assignment: Assignment | AssignmentWithQuestions | null;
@@ -90,15 +90,19 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
     useEffect(() => { loadLinked(); }, [assignId, user?.token]);
 
     const [variants, setVariants] = useState<Array<{ id: string; label: string; title: string }>>([]);
-    const [variantId, setVariantId] = useState('');
+    const [variantId, setVariantId] = useState<string | null>(null);
     useEffect(() => {
         if (!assignId || !user?.token) return;
         void authFetch(`/api/assignment-variants?assignmentId=${assignId}`).then(async (res) => {
             if (!res.ok) return;
             const data = await res.json();
             const list = Array.isArray(data) ? data : [];
-            setVariants(list);
-            setVariantId((current) => current || list[0]?.id || '');
+            const sorted = [...list].sort((a, b) => String(a.label).localeCompare(String(b.label)));
+            setVariants(sorted);
+            setVariantId((current) => {
+                if (current === '' || (current && sorted.some((v) => v.id === current))) return current;
+                return sorted[0]?.id || '';
+            });
         }).catch(() => undefined);
     }, [assignId, user?.token, authFetch]);
     async function addQuestion(q: Question) {
@@ -119,24 +123,48 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
             setLinked(l => l.filter(r => r.questionId !== questionId));
         } catch (e: any) { setError(uiError(e, ru.errors.generic)); }
     }
-    const groupedLinked = useMemo(() => groupLinkedByVariant(linked, variants), [linked, variants]);
-    const orderedLinked = useMemo(() => groupedLinked.flatMap((group) => group.items.map((item, index) => ({
-        item,
-        localIndex: index + 1,
-        showHeader: index === 0 && group.label !== null,
-        header: group.key ? (group.label || ru.variants.inVariant('')) : ru.variants.unassigned,
-        badge: group.key ? (group.label || ru.variants.inVariant('')) : (group.label === null ? '' : ru.variants.unassigned),
-    }))), [groupedLinked]);
+    const variantCaption = useMemo(() => {
+        const selected = variants.find((v) => v.id === (variantId || ''));
+        const number = variantPublicNumber(selected?.label);
+        if (number) return ru.variants.numberTitle(number);
+        return (variantId || '') ? (selected?.title || selected?.label || '') : ru.variants.unassigned;
+    }, [variants, variantId]);
+    const paneItems = useMemo(() => {
+        const known = new Set(variants.map((v) => v.id));
+        return linked
+            .filter((item) => {
+                if (!variants.length) return true;
+                const id = item.variantId && known.has(item.variantId) ? item.variantId : '';
+                return id === (variantId || '');
+            })
+            .slice()
+            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+    }, [linked, variants, variantId]);
+    const panePoints = useMemo(() => paneItems.reduce((sum, item) => {
+        const edit = pointsEdit[item.questionId];
+        const val = edit === '' || edit === undefined ? (Number(item.pointsOverride ?? item.maxPoints) || 0) : Number(edit) || 0;
+        return sum + val;
+    }, 0), [paneItems, pointsEdit]);
     function move(questionId: string, dir: -1 | 1) {
-        setLinked(() => {
-            const arr = orderedLinked.map((row) => row.item);
-            const idx = arr.findIndex(r => r.questionId === questionId);
-            if (idx < 0) return linked;
-            const newIdx = idx + dir;
-            if (newIdx < 0 || newIdx >= arr.length) return linked;
-            const [item] = arr.splice(idx, 1);
-            arr.splice(newIdx, 0, item);
-            return arr.map((r, i) => ({ ...r, position: i }));
+        setLinked((prev) => {
+            const known = new Set(variants.map((v) => v.id));
+            const same = prev
+                .filter((item) => {
+                    if (!variants.length) return true;
+                    const id = item.variantId && known.has(item.variantId) ? item.variantId : '';
+                    return id === (variantId || '');
+                })
+                .slice()
+                .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+            const idx = same.findIndex((item) => item.questionId === questionId);
+            const nextIdx = idx + dir;
+            if (idx < 0 || nextIdx < 0 || nextIdx >= same.length) return prev;
+            const reordered = same.slice();
+            const [item] = reordered.splice(idx, 1);
+            reordered.splice(nextIdx, 0, item);
+            const positions = same.map((row) => row.position ?? 0).sort((a, b) => a - b);
+            const nextPos = new Map(reordered.map((row, index) => [row.questionId, positions[index]]));
+            return prev.map((row) => nextPos.has(row.questionId) ? { ...row, position: nextPos.get(row.questionId) } : row);
         });
     }
     async function saveOrder() {
@@ -177,8 +205,12 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
                     <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 1, flexWrap: 'wrap' }}>
                         <TextField size="small" variant="outlined" placeholder={ru.common.filter} value={filter} onChange={e => setFilter(e.target.value)} fullWidth />
                         {variants.length > 0 && (
-                            <TextField select size='small' label={ru.variants.placeIn} value={variantId} onChange={(e) => setVariantId(e.target.value)} sx={{ minWidth: 200 }}>
-                                {variants.map((v) => <MenuItem key={v.id} value={v.id}>{v.title || v.label}</MenuItem>)}
+                            <TextField select size='small' label={ru.variants.placeIn} value={variantId || ''} onChange={(e) => setVariantId(e.target.value)} sx={{ minWidth: 220 }}>
+                                {variants.map((v) => {
+                                    const number = variantPublicNumber(v.label);
+                                    return <MenuItem key={v.id} value={v.id}>{number ? ru.variants.numberTitle(number) : (v.title || v.label)}</MenuItem>;
+                                })}
+                                <MenuItem value="">{ru.variants.unassigned}</MenuItem>
                             </TextField>
                         )}
                     </Box>
@@ -243,8 +275,9 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
                     <Box sx={{ position: 'sticky', top: 0, zIndex: 1, bgcolor: 'background.paper', borderBottom: '1px solid', borderColor: 'divider', mb: 1, py: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                             <Typography variant='subtitle2' sx={{ whiteSpace: 'normal' }}>{ru.picker.linked}</Typography>
-                            <Chip size='small' label={`${linked.length}`} />
-                            <Chip size='small' color='primary' variant='outlined' label={ru.picker.total(totalLinkedPoints)} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />
+                            {variants.length > 0 && <Chip size='small' color='primary' label={variantCaption} />}
+                            <Chip size='small' label={`${paneItems.length}`} />
+                            <Chip size='small' color='primary' variant='outlined' label={ru.picker.total(variants.length ? panePoints : totalLinkedPoints)} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />
                         </Box>
                     </Box>
                     <Box
@@ -269,15 +302,14 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
                                 <CircularProgress size={20} />
                             </Box>
                         )}
-                        {!loadingLinks && orderedLinked.map(({ item: l, localIndex, showHeader, header, badge }, idx) => (
+                        {!loadingLinks && paneItems.map((l, idx) => (
                             <Box key={l.questionId}>
-                            {showHeader && <Typography variant='subtitle2' sx={{ mt: idx === 0 ? 0 : 1 }}>{header}</Typography>}
-                            <Card variant='outlined' sx={{ mt: showHeader ? 1 : 0 }}>
+                            <Card variant='outlined'>
                                 <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
                                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
                                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flexWrap: 'wrap' }}>
-                                            <Chip size='small' label={ru.picker.position(localIndex)} sx={{ fontWeight: 600 }} />
-                                            {!!badge && <Chip size='small' color={badge === ru.variants.unassigned ? 'default' : 'primary'} label={badge} />}
+                                            <Chip size='small' label={ru.picker.position(idx + 1)} sx={{ fontWeight: 600 }} />
+                                            {variants.length > 0 && <Chip size='small' color='primary' variant='outlined' label={variantCaption} />}
                                             <Typography variant='body2' fontWeight={600} title={l.title} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{l.title}</Typography>
                                         </Box>
                                     </Box>
@@ -314,8 +346,8 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
                                             sx={{ width: 180, maxWidth: '100%' }}
                                         />
                                         <Box sx={{ display: 'flex', gap: .5, ml: 'auto' }}>
-                                            <Tooltip title={ru.picker.up}><span><IconButton size='small' disabled={idx === 0 || orderedLinked[idx - 1]?.item.variantId !== l.variantId} onClick={() => move(l.questionId, -1)} aria-label={ru.picker.up}><ArrowUpwardIcon fontSize='inherit' /></IconButton></span></Tooltip>
-                                            <Tooltip title={ru.picker.down}><span><IconButton size='small' disabled={idx === orderedLinked.length - 1 || orderedLinked[idx + 1]?.item.variantId !== l.variantId} onClick={() => move(l.questionId, 1)} aria-label={ru.picker.down}><ArrowDownwardIcon fontSize='inherit' /></IconButton></span></Tooltip>
+                                            <Tooltip title={ru.picker.up}><span><IconButton size='small' disabled={idx === 0} onClick={() => move(l.questionId, -1)} aria-label={ru.picker.up}><ArrowUpwardIcon fontSize='inherit' /></IconButton></span></Tooltip>
+                                            <Tooltip title={ru.picker.down}><span><IconButton size='small' disabled={idx === paneItems.length - 1} onClick={() => move(l.questionId, 1)} aria-label={ru.picker.down}><ArrowDownwardIcon fontSize='inherit' /></IconButton></span></Tooltip>
                                             <Tooltip title={ru.picker.remove}><IconButton size='small' onClick={() => removeQuestion(l.questionId)} aria-label={ru.picker.remove}><DeleteIcon fontSize='inherit' /></IconButton></Tooltip>
                                         </Box>
                                     </Box>

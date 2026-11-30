@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-hidden="true">
+  <defs>
+    <linearGradient id="sqlam-bg" x1="8" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0B1F3A"/>
+      <stop offset="1" stop-color="#1565C0"/>
+    </linearGradient>
+    <linearGradient id="sqlam-body" x1="18" y1="22" x2="46" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4FC3F7"/>
+      <stop offset="1" stop-color="#1565C0"/>
+    </linearGradient>
+    <filter id="sqlam-glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="1.1" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#sqlam-bg)"/>
+  <g stroke="#4FC3F7" stroke-opacity="0.28" stroke-width="0.7">
+    <path d="M16 10v44M32 10v44M48 10v44M10 16h44M10 32h44M10 48h44"/>
+  </g>
+  <ellipse cx="32" cy="22" rx="14" ry="6" fill="#7FD6FA"/>
+  <path d="M18 22v16c0 3.4 6.3 6.2 14 6.2s14-2.8 14-6.2V22" fill="url(#sqlam-body)"/>
+  <ellipse cx="32" cy="22" rx="14" ry="6" fill="none" stroke="#E8F7FF" stroke-width="1.3"/>
+  <path d="M18 30.5c2.6 2.2 7.8 3.6 14 3.6s11.4-1.4 14-3.6" fill="none" stroke="#E8F7FF" stroke-opacity="0.7" stroke-width="1"/>
+  <path d="M20 38.5l8.2 8.2L46 24" fill="none" stroke="#4FC3F7" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#sqlam-glow)"/>
+</svg>

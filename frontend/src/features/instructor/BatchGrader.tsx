@@ -158,7 +158,7 @@ export default function BatchGrader() {
         const text = Papa.unparse({ fields: ordered, data: results });
         const blob = new Blob([text], { type: 'text/csv' });
         const url = URL.createObjectURL(blob);
-        const a = document.createElement('a'); a.href = url; a.download = 'socoles-results.csv'; a.click(); URL.revokeObjectURL(url);
+        const a = document.createElement('a'); a.href = url; a.download = 'sqlam-results.csv'; a.click(); URL.revokeObjectURL(url);
     }
 
     const allFilesReady = !!studentCsv && !!refCsv; // init SQL optional

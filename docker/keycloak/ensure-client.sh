@@ -24,8 +24,8 @@ fi
 
 "$KCADM" update realms/socoles \
   -s registrationAllowed=false \
-  -s displayName="SAQML test" \
-  -s displayNameHtml="SAQML test"
+  -s displayName="Программа для тестирования SQLAM" \
+  -s displayNameHtml="Программа для тестирования SQLAM"
 
 CID=$("$KCADM" get clients -r socoles -q clientId=socoles-frontend --fields id --format csv --noquotes | grep -E '^[0-9a-fA-F-]{36}$' | head -n 1)
 if [ -z "$CID" ]; then
@@ -34,6 +34,7 @@ if [ -z "$CID" ]; then
 fi
 
 "$KCADM" update "clients/$CID" -r socoles \
+  -s "name=Программа для тестирования SQLAM" \
   -s 'redirectUris=["http://localhost:3000/api/auth/callback/*","http://127.0.0.1:3000/api/auth/callback/*"]' \
   -s 'webOrigins=["http://localhost:3000","http://127.0.0.1:3000"]' \
   -s 'attributes."post.logout.redirect.uris"="http://localhost:3000/##http://localhost:3000##http://127.0.0.1:3000/##http://127.0.0.1:3000"'
@@ -53,4 +54,4 @@ if [ -n "${KEYCLOAK_INSTRUCTOR_USERNAME:-}" ] && [ -n "${KEYCLOAK_INSTRUCTOR_PAS
   fi
 fi
 
-echo "Keycloak realm socoles: registration off, logout redirects registered, display name SAQML test."
+echo "registration off, logout redirects registered, display name: Программа для тестирования SQLAM"

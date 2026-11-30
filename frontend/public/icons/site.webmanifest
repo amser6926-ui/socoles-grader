@@ -1,6 +1,6 @@
 {
-  "name": "SAQML test",
-  "short_name": "SAQML test",
+  "name": "Программа для тестирования SQLAM",
+  "short_name": "SQLAM",
   "icons": [
     {
       "src": "/web-app-manifest-192x192.png",

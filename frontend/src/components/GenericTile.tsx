@@ -27,7 +27,7 @@ export const GenericTile: React.FC<GenericTileProps> = ({ onClick, role = onClic
             transition: 'background .25s, box-shadow .25s, transform .25s, border-color .25s',
             outline: 'none',
             '&:hover': onClick ? { boxShadow: '0 4px 12px -2px rgba(0,0,0,0.25)', transform: 'translateY(-2px)', borderColor: theme.palette.primary.light } : {},
-            '&:focus-visible': { boxShadow: '0 0 0 2px #fff, 0 0 0 4px #ff66c4' }
+            '&:focus-visible': { boxShadow: '0 0 0 2px #fff, 0 0 0 4px #1565C0' }
         }),
         ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
     ];

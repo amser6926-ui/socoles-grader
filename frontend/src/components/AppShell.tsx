@@ -206,10 +206,13 @@ export default function AppShell() {
 
     return (
         <Box sx={{ display: 'flex', minHeight: '100vh' }}>
-            <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1, background: 'linear-gradient(90deg,#ff66c4,#ffde59)', boxShadow: '0 2px 6px rgba(0,0,0,0.25)' }}>
+            <AppBar position="fixed" sx={{ zIndex: (t) => t.zIndex.drawer + 1, background: 'linear-gradient(90deg,#0B1F3A,#1565C0)', boxShadow: '0 2px 6px rgba(11,31,58,0.25)' }}>
                 <Toolbar sx={{ gap: 2, minHeight: 60 }}>
-                    <Box component="img" src="/icons/student.gif" alt={m.nav.studentAlt} sx={{ height: 40, width: 'auto', display: 'block', borderRadius: 1, boxShadow: '0 0 0 2px rgba(255,255,255,0.25)' }} />
-                    <Typography variant="h6" sx={{ flexGrow: 1, fontWeight: 600, letterSpacing: 0.25 }}>
+                    <Box component="img" src="/icons/sqlam-mark.svg" alt={m.brand.logoAlt} sx={{ height: 36, width: 36, display: 'block' }} />
+                    <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2, maxWidth: { xs: 180, sm: 420 } }}>
+                        {m.brand.name}
+                    </Typography>
+                    <Typography variant="body2" sx={{ flexGrow: 1, fontWeight: 600, letterSpacing: 0.25, opacity: 0.9 }}>
                         {courseName || m.common.course}
                     </Typography>
                     <IconButton color="inherit" onClick={handleSignOut} title={m.common.signOut} aria-label={m.common.signOut} sx={{ bgcolor: 'rgba(0,0,0,0.15)', '&:hover': { bgcolor: 'rgba(0,0,0,0.25)' } }}>
@@ -262,10 +265,9 @@ export default function AppShell() {
             }}>
                 <Toolbar />
                 <Box sx={{ p: 2, display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                    <Box component="img" src="/icons/postgresql-elephant.png" alt={m.brand.logoAlt} title={m.brand.tagline} sx={{ height: 40, width: 'auto', display: 'block' }} />
-                    <Box>
-                        <Typography fontWeight={600}>{m.brand.name}</Typography>
-                        <Typography variant="caption" color="text.secondary">{m.brand.tagline}</Typography>
+                    <Box component="img" src="/icons/sqlam-mark.svg" alt={m.brand.logoAlt} sx={{ height: 40, width: 40, display: 'block' }} />
+                    <Box sx={{ minWidth: 0 }}>
+                        <Typography fontWeight={600} sx={{ lineHeight: 1.25 }}>{m.brand.name}</Typography>
                     </Box>
                 </Box>
                 <Divider />
@@ -288,11 +290,11 @@ export default function AppShell() {
                                     overflow: 'hidden',
                                     transition: 'background .2s, transform .15s',
                                     ...(isActive && {
-                                        background: 'linear-gradient(90deg, rgba(255,102,196,0.16), rgba(255,222,89,0.16))'
+                                        background: 'linear-gradient(90deg, rgba(21,101,192,0.16), rgba(79,195,247,0.20))'
                                     }),
                                     '&:hover': {
                                         background: isActive
-                                            ? 'linear-gradient(90deg, rgba(255,102,196,0.25), rgba(255,222,89,0.25))'
+                                            ? 'linear-gradient(90deg, rgba(21,101,192,0.24), rgba(79,195,247,0.28))'
                                             : 'rgba(255,255,255,0.06)'
                                     },
                                     '&:before': isActive ? {
@@ -303,7 +305,7 @@ export default function AppShell() {
                                         bottom: 4,
                                         width: 4,
                                         borderRadius: 2,
-                                        background: 'linear-gradient(180deg,#ff66c4,#ffde59)'
+                                        background: 'linear-gradient(180deg,#1565C0,#4FC3F7)'
                                     } : undefined
                                 }}
                             >

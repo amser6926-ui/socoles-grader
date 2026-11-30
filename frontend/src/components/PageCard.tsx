@@ -19,8 +19,8 @@ export interface PageCardProps extends CardProps {
  */
 export const PageCard: React.FC<PageCardProps> = ({ children, noPadding, headerTitle, headerProps, headerActions, headerActionsVariant = 'frosted', loadingProgress, sx, ...rest }) => {
     // Default vibrant gradient
-    const gradientFrom = headerProps?.gradientFrom || '#43C6AC';
-    const gradientTo = headerProps?.gradientTo || '#191654';
+    const gradientFrom = headerProps?.gradientFrom || '#1565C0';
+    const gradientTo = headerProps?.gradientTo || '#0B1F3A';
     const headerHeight = headerProps?.height || 44;
     return (
         <Card
@@ -40,7 +40,7 @@ export const PageCard: React.FC<PageCardProps> = ({ children, noPadding, headerT
                     inset: 0,
                     borderRadius: 1,
                     padding: '2px',
-                    background: 'linear-gradient(90deg, #ff66c4, #ffde59)',
+                    background: 'linear-gradient(90deg, #1565C0, #4FC3F7)',
                     WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
                     WebkitMaskComposite: 'xor',
                     maskComposite: 'exclude',

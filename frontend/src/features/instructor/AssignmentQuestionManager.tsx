@@ -179,8 +179,8 @@ export default function AssignmentQuestionManager() {
             }
             const updated = await res.json();
             if (drawEnabled) {
-                await authFetch('/api/assignment-variants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: editingId, label: 'A', title: ru.variants.variantA }) });
-                await authFetch('/api/assignment-variants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: editingId, label: 'B', title: ru.variants.variantB }) });
+                await authFetch('/api/assignment-variants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: editingId, label: 'A', title: ru.variants.numberTitle('1') }) });
+                await authFetch('/api/assignment-variants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignmentId: editingId, label: 'B', title: ru.variants.numberTitle('2') }) });
             }
             setAssignments(list => list.map(a => a.id === updated.id ? updated : a));
             setNote(ru.assignments.updated);

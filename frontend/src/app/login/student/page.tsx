@@ -58,7 +58,7 @@ export default function StudentLoginPage() {
                 <CardHeader
                     sx={{ p: 0 }}
                     title={
-                        <Box sx={{ background: 'linear-gradient(90deg,#191654,#43C6AC)', color: 'primary.contrastText', textAlign: 'center', py: 1.25, px: 2 }}>
+                        <Box sx={{ background: 'linear-gradient(90deg,#0B1F3A,#1565C0)', color: 'primary.contrastText', textAlign: 'center', py: 1.25, px: 2 }}>
                             <Box sx={{ display: 'grid', placeItems: 'center' }}>
                                 <Logo height={48} />
                                 <Typography variant="h6" sx={{ fontWeight: 700, mt: 0.5 }}>{m.auth.student}</Typography>

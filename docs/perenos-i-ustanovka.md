@@ -1,6 +1,6 @@
-# SAQML test: обновление на этом компьютере и флешка для академии
+# Программа для тестирования SQLAM: обновление на этом компьютере и флешка для академии
 
-Интерфейс называется **SAQML test**. Каталог программы по-прежнему `socoles-grader`. Слоник на экране — официальный знак PostgreSQL. Он означает, что программа работает с PostgreSQL, а не что это сам PostgreSQL. «PostgreSQL» и слоник — товарные знаки PostgreSQL Community Association of Canada.
+На экране программа называется **Программа для тестирования SQLAM** (коротко SQLAM). Папка на диске по-прежнему `C:\Users\Amser\socoles-grader`: это путь установки, его не переименовывают.
 
 В примерах только вымышленные номера вроде `ВЕ-543875`.
 
@@ -14,7 +14,23 @@
 
 ## Этап 1. Обновление уже работающей установки
 
-### Запуск Docker и запасная копия
+Запустите Docker Desktop и подождите, пока он будет готов. Затем в PowerShell, по одной команде:
+
+```powershell
+cd C:\Users\Amser\socoles-grader
+```
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\update-from-github.ps1
+```
+
+Тот же запуск двойным щелчком или из cmd: `scripts\update-from-github.cmd`.
+
+Скрипт сам проверяет, что Docker запущен, кладёт три дампа и копию `.env` в `C:\Users\Amser\socoles-backups\<дата-время>` (содержимое `.env` на экран не выводит), забирает ветку `cursor/saqml-academy-product-8bf4` с GitHub и останавливается, если в папке есть незафиксированные изменения. Принудительный сброс он не делает. Затем выполняет `docker compose build`, `docker compose up -d` и в этом же окне показывает `docker compose logs keycloak-bootstrap`. Тома не удаляются. В конце напомните себе открыть только `http://localhost:3000`.
+
+Успешный журнал bootstrap содержит: registration off, logout redirects registered, display name: Программа для тестирования SQLAM.
+
+### Запасная копия вручную, если скрипт не используете
 
 Запустите Docker Desktop и подождите, пока он будет готов.
 
@@ -103,7 +119,7 @@ docker compose up -d
 docker compose logs keycloak-bootstrap
 ```
 
-Сервис `keycloak-bootstrap` один раз правит уже существующий Keycloak и завершается. Он не переимпортирует realm и не стирает пользователей. Успешный лог содержит, что регистрация выключена, адреса выхода записаны и имя экрана — SAQML test.
+Сервис `keycloak-bootstrap` один раз правит уже существующий Keycloak и завершается. Он не переимпортирует realm и не стирает пользователей. Успешный лог содержит: registration off, logout redirects registered, display name: Программа для тестирования SQLAM.
 
 Строка `ensure-client.sh: line 4: set: pipefail` значит, что сам bootstrap упал: у файла скрипта окончания строк Windows (CRLF), и Bash читает `pipefail` вместе с лишним символом возврата каретки. Это журнал контейнера в том же окне PowerShell. Другая оболочка здесь ни при чём.
 
@@ -131,9 +147,9 @@ docker compose logs keycloak-bootstrap
 
 - Valid redirect URIs: `http://localhost:3000/api/auth/callback/*` и `http://127.0.0.1:3000/api/auth/callback/*`
 - Valid post logout redirect URIs: `http://localhost:3000/`, `http://localhost:3000`, `http://127.0.0.1:3000/`, `http://127.0.0.1:3000`
-- Realm: Registration выключена, Display name = `SAQML test`
+- Realm: Registration выключена, Display name = `Программа для тестирования SQLAM`
 
-Если контейнер bootstrap не стартовал, те же значения выставьте в браузере, не в PowerShell. Откройте `http://localhost:8080`, войдите в Administration Console. Realm `socoles` → Realm settings → Login: Registration выключена, Display name `SAQML test`. Затем Clients → `socoles-frontend`: те URI, что перечислены выше. Сохраните. Тома Docker не удаляйте.
+Если контейнер bootstrap не стартовал, те же значения выставьте в браузере, не в PowerShell. Откройте `http://localhost:8080`, войдите в Administration Console. Realm `socoles` → Realm settings → Login: Registration выключена, Display name `Программа для тестирования SQLAM`. Затем Clients → `socoles-frontend`: те URI, что перечислены выше. Сохраните. Тома Docker не удаляйте.
 
 ### Проверка после обновления
 

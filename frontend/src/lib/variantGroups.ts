@@ -1,3 +1,11 @@
+/** Stored labels stay A/B. The screens say 1 and 2. */
+export function variantPublicNumber(label: string | null | undefined): '1' | '2' | null {
+    const key = (label || '').trim().toUpperCase();
+    if (key === 'A' || key === '1') return '1';
+    if (key === 'B' || key === '2') return '2';
+    return null;
+}
+
 export interface VariantRef {
     id: string;
     label: string;

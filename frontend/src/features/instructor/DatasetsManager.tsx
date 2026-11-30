@@ -215,7 +215,7 @@ export default function DatasetsManager() {
                                             borderColor: 'primary.light'
                                         },
                                         '&:focus-visible': {
-                                            boxShadow: '0 0 0 2px #fff, 0 0 0 4px #ff66c4',
+                                            boxShadow: '0 0 0 2px #fff, 0 0 0 4px #1565C0',
                                         }
                                     })}
                                 >

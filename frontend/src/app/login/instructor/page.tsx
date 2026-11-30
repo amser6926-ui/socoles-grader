@@ -1,13 +1,12 @@
 "use client";
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSearchParams } from 'next/navigation';
-import { Box, Button, Card, CardContent, CardHeader, Divider, TextField, Typography } from '@mui/material';
+import { Box, Button, Card, CardContent, CardHeader, TextField, Typography } from '@mui/material';
 import MuiLink from '@mui/material/Link';
 import NextLink from 'next/link';
 import Logo from '@/components/Logo';
-import KeyIcon from '@mui/icons-material/VpnKey';
-import { signIn, signOut } from 'next-auth/react';
+import { signIn } from 'next-auth/react';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { m, uiError } from '@/i18n';
 
@@ -21,6 +20,18 @@ function InstructorLoginPageInner() {
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const [showProvision, setShowProvision] = useState(false);
+    const started = useRef(false);
+
+    useEffect(() => {
+        if (searchParams?.get('provision') === '1') {
+            setShowProvision(true);
+            return;
+        }
+        if (started.current) return;
+        started.current = true;
+        setLoading(true);
+        void signIn('keycloak', { callbackUrl: '/auth/instructor/callback' }).catch(() => setLoading(false));
+    }, [searchParams]);
 
     useEffect(() => {
         let cancelled = false;
@@ -83,7 +94,7 @@ function InstructorLoginPageInner() {
                     sx={{ p: 0 }}
                     title={
                         <Box sx={{
-                            background: 'linear-gradient(90deg,#191654,#43C6AC)',
+                            background: 'linear-gradient(90deg,#0B1F3A,#1565C0)',
                             color: 'primary.contrastText',
                             textAlign: 'center',
                             py: 1.25,
@@ -100,42 +111,9 @@ function InstructorLoginPageInner() {
                 <CardContent sx={{ p: 3 }}>
                     {!showProvision ? (
                         <>
-                            <Button
-                                fullWidth
-                                color="secondary"
-                                variant="outlined"
-                                startIcon={<KeyIcon />}
-                                onClick={async () => {
-                                    setError(null);
-                                    setLoading(true);
-                                    try {
-                                        // Simulate SSO login and check provisioned status
-                                        await signIn('keycloak', { callbackUrl: '/auth/instructor/callback' });
-                                        // After SSO, try to exchange for legacy JWT
-                                        const ex = await fetch('/api/auth/exchange', { method: 'POST' });
-                                        if (ex.status === 403) {
-                                            setShowProvision(true);
-                                            setError(null);
-                                            return;
-                                        }
-                                        if (!ex.ok) throw new Error(uiError('Failed to establish session. Please refresh.', m.errors.generic));
-                                        const { token, instructor } = await ex.json();
-                                        if (!token || !instructor?.id) throw new Error(uiError('Invalid session exchange result', m.errors.generic));
-                                        try { localStorage.setItem('sqlgrader.instructor', JSON.stringify({ token, email: instructor.email, id: instructor.id, name: instructor.name })); } catch { }
-                                        setUser({ name: instructor.email, role: 'instructor', token, instructorId: instructor.id });
-                                    } catch (e: any) {
-                                        setError(uiError(e, m.errors.generic));
-                                    } finally {
-                                        setLoading(false);
-                                    }
-                                }}
-                                sx={{
-                                    borderColor: (t) => t.palette.secondary.main,
-                                    '&:hover': { background: (t) => `${t.palette.secondary.main}12` },
-                                }}
-                            >
-                                {m.auth.signInKeycloak}
-                            </Button>
+                            <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center' }}>
+                                {loading ? m.auth.signingIn : m.auth.signInKeycloak}
+                            </Typography>
 
                             {ssoReady && (
                                 <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

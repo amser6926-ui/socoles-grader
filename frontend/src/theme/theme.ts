@@ -12,11 +12,11 @@ const theme = createTheme({
     palette: {
         mode: 'light',
         // Blue-centric palette
-        primary: { light: '#60a5fa', main: '#1d4ed8', dark: '#1e3a8a', contrastText: '#ffffff' }, // blue 600
-        secondary: { light: '#7dd3fc', main: '#0ea5e9', dark: '#0369a1', contrastText: '#ffffff' }, // cyan / light blue
-        info: { light: '#93c5fd', main: '#3b82f6', dark: '#1d4ed8', contrastText: '#ffffff' },
-        background: { default: '#f0f6ff', paper: '#ffffff' },
-        divider: 'rgba(29, 78, 216, 0.18)',
+        primary: { light: '#4FC3F7', main: '#1565C0', dark: '#0B1F3A', contrastText: '#ffffff' },
+        secondary: { light: '#B3E5FC', main: '#4FC3F7', dark: '#1565C0', contrastText: '#0B1F3A' },
+        info: { light: '#B3E5FC', main: '#1565C0', dark: '#0B1F3A', contrastText: '#ffffff' },
+        background: { default: '#f3f8fd', paper: '#ffffff' },
+        divider: 'rgba(21, 101, 192, 0.18)',
         // keep semantic colors for meaning but they will be less visually dominant next to blues
         success: { main: '#15803d' },
         warning: { main: '#d97706' },
@@ -31,8 +31,8 @@ const theme = createTheme({
             defaultProps: { elevation: 0 },
             styleOverrides: {
                 root: {
-                    border: '1px solid rgba(29, 78, 216, 0.10)',
-                    boxShadow: '0 6px 20px rgba(29, 78, 216, 0.08)',
+                    border: '1px solid rgba(21, 101, 192, 0.12)',
+                    boxShadow: '0 6px 20px rgba(11, 31, 58, 0.08)',
                 },
             },
         },
@@ -46,7 +46,7 @@ const theme = createTheme({
         MuiTableCell: {
             styleOverrides: {
                 root: { paddingTop: 8, paddingBottom: 8 },
-                head: { fontWeight: 600, background: '#e3efff' },
+                head: { fontWeight: 600, background: '#e3f2fd' },
             },
         },
 

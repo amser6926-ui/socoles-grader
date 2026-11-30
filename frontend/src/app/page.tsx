@@ -35,8 +35,7 @@ export default function HomePage() {
       <Box sx={{ width: '100%', maxWidth: 720 }}>
         <Box sx={{ display: 'grid', placeItems: 'center', mb: 3 }}>
           <Logo height={56} variant="default" />
-          <Typography variant="h5" sx={{ fontWeight: 700, mt: 1, color: '#191654' }}>{m.brand.name}</Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', maxWidth: 420 }}>{m.brand.tagline}</Typography>
+          <Typography variant="h5" sx={{ fontWeight: 700, mt: 1, color: '#0B1F3A', textAlign: 'center' }}>{m.brand.name}</Typography>
           <Typography variant="body2" color="text.secondary">{m.home.chooseRole}</Typography>
         </Box>
 
@@ -63,7 +62,7 @@ export default function HomePage() {
                     {/* Header bar to mirror homepage style */}
                     <Box
                       sx={{
-                        background: 'linear-gradient(90deg,#191654,#43C6AC)',
+                        background: 'linear-gradient(90deg,#0B1F3A,#1565C0)',
                         color: 'primary.contrastText',
                         textAlign: 'center',
                         fontWeight: 600,
@@ -109,7 +108,7 @@ export default function HomePage() {
                     {/* Header bar to mirror homepage style */}
                     <Box
                       sx={{
-                        background: 'linear-gradient(90deg,#43C6AC,#191654)',
+                        background: 'linear-gradient(90deg,#1565C0,#4FC3F7)',
                         color: 'secondary.contrastText',
                         textAlign: 'center',
                         fontWeight: 600,

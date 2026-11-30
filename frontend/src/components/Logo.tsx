@@ -9,8 +9,8 @@ export interface LogoProps {
     sx?: any; // allow passing sx directly (lightweight)
 }
 
-export const Logo: React.FC<LogoProps> = ({ variant = 'default', height = 56, title = 'SAQML test', sx }) => {
-    const src = '/icons/postgresql-elephant.png';
+export const Logo: React.FC<LogoProps> = ({ variant = 'default', height = 56, title = 'Программа для тестирования SQLAM', sx }) => {
+    const src = '/icons/sqlam-mark.svg';
     return (
         <Box
             component="img"

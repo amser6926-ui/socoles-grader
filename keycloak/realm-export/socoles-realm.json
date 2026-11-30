@@ -1,7 +1,7 @@
 {
     "realm": "socoles",
-    "displayName": "SAQML test",
-    "displayNameHtml": "SAQML test",
+    "displayName": "Программа для тестирования SQLAM",
+    "displayNameHtml": "Программа для тестирования SQLAM",
     "enabled": true,
     "registrationAllowed": false,
     "loginWithEmailAllowed": true,
@@ -13,7 +13,7 @@
     "clients": [
         {
             "clientId": "socoles-frontend",
-            "name": "SAQML test",
+            "name": "Программа для тестирования SQLAM",
             "protocol": "openid-connect",
             "publicClient": false,
             "secret": "change-me",

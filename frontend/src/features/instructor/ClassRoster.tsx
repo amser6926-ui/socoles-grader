@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { Box, Button, Chip, Snackbar, Alert, Table, TableBody, TableCell, TableHead, TableRow, TextField, Stack, IconButton, Tooltip, Typography, Switch, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
+import { Box, Button, Chip, Snackbar, Alert, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Stack, IconButton, Tooltip, Typography, Switch, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
@@ -33,17 +33,41 @@ export default function ClassRoster() {
     const inputRef = useRef<HTMLInputElement | null>(null);
     const [search, setSearch] = useState('');
     const [showRemoved, setShowRemoved] = useState(false);
+    type RosterSortKey = 'groupNumber' | 'lastName' | 'firstName' | 'patronymic' | 'personalNumber' | 'status';
+    const [sortKey, setSortKey] = useState<RosterSortKey>('groupNumber');
+    const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
     // Map rosterId -> latest invite (to surface expiry state)
     const [invitesByRoster, setInvitesByRoster] = useState<Record<string, InviteResponse>>({});
     const [exportingCsv, setExportingCsv] = useState(false);
 
+    function statusText(entry: RosterEntry) {
+        if (entry.status === 'Invited') {
+            const inv = invitesByRoster[entry.id];
+            if (inv?.expiresAt && !inv.usedAt && Date.now() > new Date(inv.expiresAt).getTime()) return ru.roster.expired;
+        }
+        return statusLabel(entry.status);
+    }
+    function toggleSort(key: RosterSortKey) {
+        if (sortKey === key) setSortDir((dir) => dir === 'asc' ? 'desc' : 'asc');
+        else { setSortKey(key); setSortDir('asc'); }
+    }
     const rowsToShow = useMemo(() => {
         const q = search.trim().toLowerCase();
-        // Optionally include Removed entries based on toggle
         const base = showRemoved ? rows : rows.filter(r => r.status !== 'Removed');
-        if (!q) return base;
-        return base.filter(r => [r.name, r.lastName, r.firstName, r.patronymic, r.personalNumber, r.groupNumber].some(v => (v || '').toLowerCase().includes(q)));
-    }, [rows, search, showRemoved]);
+        const filtered = !q ? base : base.filter(r => [r.name, r.lastName, r.firstName, r.patronymic, r.personalNumber, r.groupNumber, statusText(r)].some(v => (v || '').toLowerCase().includes(q)));
+        const valueOf = (entry: RosterEntry, key: RosterSortKey) => {
+            if (key === 'status') return statusText(entry);
+            if (key === 'lastName') return entry.lastName || entry.name || '';
+            return entry[key] || '';
+        };
+        const compare = (a: RosterEntry, b: RosterEntry, key: RosterSortKey) => valueOf(a, key).localeCompare(valueOf(b, key), 'ru', { numeric: true, sensitivity: 'base' });
+        return filtered.slice().sort((a, b) => {
+            const primary = compare(a, b, sortKey);
+            if (primary !== 0) return sortDir === 'asc' ? primary : -primary;
+            const tieKey: RosterSortKey = sortKey === 'lastName' ? 'groupNumber' : 'lastName';
+            return compare(a, b, tieKey);
+        });
+    }, [rows, search, showRemoved, invitesByRoster, sortKey, sortDir]);
 
     async function load() {
         try {
@@ -452,12 +476,18 @@ export default function ClassRoster() {
                     <TableHead>
                         <TableRow>
                             <TableCell width={56}>#</TableCell>
-                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.group}</TableCell>
-                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.lastName}</TableCell>
-                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.firstName}</TableCell>
-                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.patronymic}</TableCell>
-                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.personalNumber}</TableCell>
-                            <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.status}</TableCell>
+                            {([
+                                ['groupNumber', ru.roster.group],
+                                ['lastName', ru.roster.lastName],
+                                ['firstName', ru.roster.firstName],
+                                ['patronymic', ru.roster.patronymic],
+                                ['personalNumber', ru.roster.personalNumber],
+                                ['status', ru.roster.status],
+                            ] as Array<[RosterSortKey, string]>).map(([key, label]) => (
+                                <TableCell key={key} sx={{ whiteSpace: 'normal' }}>
+                                    <TableSortLabel active={sortKey === key} direction={sortKey === key ? sortDir : 'asc'} onClick={() => toggleSort(key)}>{label}</TableSortLabel>
+                                </TableCell>
+                            ))}
                             {user?.role === 'instructor' && <TableCell sx={{ whiteSpace: 'normal' }}>{ru.roster.privileges}</TableCell>}
                             <TableCell align="right" sx={{ whiteSpace: 'normal' }}>{ru.roster.actions}</TableCell>
                         </TableRow>

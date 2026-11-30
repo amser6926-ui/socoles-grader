@@ -1,12 +1,12 @@
-/** Russian copy for the SOCOLES interface. Keys are stable; values are what users read. */
+/** Russian copy for the SQLAM interface. Keys are stable; values are what users read. */
 export const m = {
     meta: {
         description: 'Система проверки SQL для студентов и преподавателей',
     },
     brand: {
-        name: 'SAQML test',
-        tagline: 'Слоник — товарный знак PostgreSQL Community Association of Canada',
-        logoAlt: 'Слоник PostgreSQL',
+        name: 'Программа для тестирования SQLAM',
+        tagline: '',
+        logoAlt: 'Знак программы',
     },
     common: {
         loading: 'Загрузка…',
@@ -410,8 +410,9 @@ export const m = {
         chosen: (label: string) => `Вариант ${label}`,
         copy: 'Скопировать в другой курс',
         copyDone: 'Копия создана в выбранном курсе',
-        variantA: 'Вариант A',
-        variantB: 'Вариант B',
+        variantA: 'Вариант 1',
+        variantB: 'Вариант 2',
+        numberTitle: (n: string) => `Вариант ${n}`,
         placeIn: 'Поместить в вариант',
         unassigned: 'Без варианта',
         inVariant: (label: string) => `Вариант ${label}`,

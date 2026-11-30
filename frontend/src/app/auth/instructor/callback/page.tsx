@@ -76,7 +76,7 @@ export default function InstructorCallback() {
                     sx={{ p: 0 }}
                     title={
                         <Box sx={{
-                            background: 'linear-gradient(90deg,#191654,#43C6AC)',
+                            background: 'linear-gradient(90deg,#0B1F3A,#1565C0)',
                             color: 'primary.contrastText',
                             textAlign: 'center',
                             py: 1.25,

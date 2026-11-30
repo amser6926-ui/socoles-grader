@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupLinkedByVariant } from './variantGroups.ts';
+import { groupLinkedByVariant, variantPublicNumber } from './variantGroups.ts';
 
 test('assignment questions show which variant they already belong to', () => {
     const variants = [
@@ -17,6 +17,12 @@ test('assignment questions show which variant they already belong to', () => {
     assert.deepEqual(groups[0].items.map((q) => q.title), ['Ещё A', 'Логический тип']);
     assert.deepEqual(groups[1].items.map((q) => q.title), ['Простая таблица']);
     assert.equal(groups[2].items[0].title, 'Количество кафедр');
+});
+
+test('stored A and B are shown as variants 1 and 2', () => {
+    assert.equal(variantPublicNumber('A'), '1');
+    assert.equal(variantPublicNumber('b'), '2');
+    assert.equal(variantPublicNumber(null), null);
 });
 
 test('a bank without variants stays one list', () => {

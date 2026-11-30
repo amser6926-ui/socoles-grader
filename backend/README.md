@@ -1,6 +1,6 @@
-# SOCOLES Backend
+# SQLAM backend
 
-This directory contains the C++ grading engine for SOCOLES:  
+This directory contains the C++ grading engine:  
 it accepts SQL-query submissions evaluates them against the reference queries, generated tailored feedback and awards full or partial points based on correctness.
 
 ---

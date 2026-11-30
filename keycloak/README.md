@@ -38,7 +38,7 @@ docker compose up -d
 
 Open the admin console at http://localhost:8080/ and login with the admin credentials. You’ll see the `socoles` realm and `socoles-frontend` client imported.
 
-Public self-registration is off. Students do not get Keycloak accounts. Create the instructor in the admin console (Users → Add user) or set `KEYCLOAK_INSTRUCTOR_USERNAME` and `KEYCLOAK_INSTRUCTOR_PASSWORD` before `docker compose up`. The `keycloak-bootstrap` service applies the logout URIs, the display name `SAQML test`, and `registrationAllowed=false` to an existing realm without deleting the Keycloak volume.
+Public self-registration is off. Students do not get Keycloak accounts. Create the instructor in the admin console (Users → Add user) or set `KEYCLOAK_INSTRUCTOR_USERNAME` and `KEYCLOAK_INSTRUCTOR_PASSWORD` before `docker compose up`. The `keycloak-bootstrap` service applies the logout URIs, the display name `Программа для тестирования SQLAM`, and `registrationAllowed=false` to an existing realm without deleting the Keycloak volume.
 
 ## Russian login screens
 

@@ -1,6 +1,6 @@
-# SOCOLES
+# Программа для тестирования SQLAM
 
-SOCOLES is an automated grading system for evaluating SQL statements. It can evaluate Data Query Language (SELECT), Data Definition Language (DDL), and Data Manipulation Language (DML) statements. The system supports 3 types of users:
+SQLAM is a local automated grading system for SQL statements. The folder and GitHub repository stay `socoles-grader`. It can evaluate Data Query Language (SELECT), Data Definition Language (DDL), and Data Manipulation Language (DML) statements. The system supports 3 types of users:
   - Students
   - Instructors
   - Teaching Assistants 
@@ -31,7 +31,7 @@ SOCOLES is an automated grading system for evaluating SQL statements. It can eva
 
 ## 🐳 Docker Quick Start
 
-This is the easiest way to get SOCOLES up and running, with PostgreSQL, backend, and frontend all in Docker containers. Make sure you have Docker installed.
+This is the easiest way to get SQLAM up and running, with PostgreSQL, backend, and frontend all in Docker containers. Make sure you have Docker installed.
 
 ### 1. Clone the repo
 ```bash
@@ -96,18 +96,13 @@ The `db`, `backend`, and `keycloak` services must be running before signing in. 
 docker compose logs --tail=100 keycloak
 ```
 
-For a fresh local installation where the database was initialized with an earlier configuration, reset the local Docker data and start again. This deletes all local application and Keycloak data:
-
-```bash
-docker compose down -v
-docker compose up -d
-```
+Do not delete Docker volumes when updating an existing installation. That would remove courses, submissions, and Keycloak users.
 
 ### 4. Sign in
 
 Open http://localhost:3000 and sign in as an instructor through Keycloak. Public self-registration is disabled. Create the instructor user in the Keycloak admin console, or set `KEYCLOAK_INSTRUCTOR_USERNAME` and `KEYCLOAK_INSTRUCTOR_PASSWORD` in `.env` before the first start. Then enter the `INSTRUCTOR_SIGNUP_CODE` from `.env`.
 
-Students are not Keycloak users and have no email in this product. The instructor uploads a UTF-8 semicolon list (see `examples/students-example.txt`) and hands out the invite links. A student sets a password from the link and later signs in with the personal number. The screen title is **SAQML test**. For an existing Windows install and an offline USB copy, follow `docs/perenos-i-ustanovka.md`. Do not run `docker compose down -v` when updating: that deletes course data.
+Students are not Keycloak users and have no email in this product. The instructor uploads a UTF-8 semicolon list (see `examples/students-example.txt`) and hands out the invite links. A student sets a password from the link and later signs in with the personal number. The screen title is **Программа для тестирования SQLAM**. For an existing Windows install and an offline USB copy, follow `docs/perenos-i-ustanovka.md`. Do not run `docker compose down -v` when updating: that deletes course data.
 
 Optional: build images locally instead of pulling prebuilt ones:
 ```bash
@@ -121,7 +116,7 @@ You can now access the webapp at http://localhost:3000 or the custom https://soc
 
 ## 📚 Citation
 
-If you use SOCOLES in your research, please cite it as follows:
+If you use this program in your research, please cite the original grader as follows:
 
 ```bibtex
 @software{socoles-autograder,
@@ -137,7 +132,7 @@ If you use SOCOLES in your research, please cite it as follows:
 
 ## Publications
 
-These publications describe the research behind SOCOLES and its grading methodology:
+These publications describe the research behind the original grader and its grading methodology:
 
 - Wanjiru, B., van Bommel, P., and Hiemstra, D. (2026). *Instant Feedback for SQL Assignments Using Clause-Driven Automated Grading*. In *Proceedings of the 31st ACM Conference on Innovation and Technology in Computer Science Education V. 1 (ITiCSE 2026)*, pp. 576-582. Association for Computing Machinery. https://doi.org/10.1145/3803400.3809341
 - Wanjiru, B., van Bommel, P., and Hiemstra, D. (2026). *Clause-Driven Automated Grading of SQL's DDL and DML Statements*. In *Proceedings of the 57th ACM Technical Symposium on Computer Science Education V.1 (SIGCSE TS 2026)*, pp. 1117-1123. Association for Computing Machinery. https://doi.org/10.1145/3770762.3772599

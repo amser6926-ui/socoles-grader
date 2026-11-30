@@ -18,6 +18,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { DEFAULT_GRADING_OPTIONS } from '@/lib/api';
 import { attemptsForReview } from '@/lib/grading';
 import { attemptsRemaining, canStartAssignmentAttempt, finishedAttemptCount, isFinishedAssignmentStatus, isUnlimitedAttempts } from '@/lib/attempts';
+import { variantPublicNumber } from '@/lib/variantGroups';
 import { displayFeedback, formatNumber, m as ru, uiError } from '@/i18n';
 
 interface PlayerProps {
@@ -826,7 +827,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                     {variants.map((variant) => (
                         <Button key={variant.id} variant='contained' onClick={() => void chooseVariant(variant.id)} sx={{ whiteSpace: 'normal' }}>
-                            {variant.title || ru.variants.chosen(variant.label)}
+                            {(() => { const number = variantPublicNumber(variant.label); return number ? ru.variants.numberTitle(number) : (variant.title || ru.variants.chosen(variant.label)); })()}
                         </Button>
                     ))}
                 </Box>
