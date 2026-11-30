@@ -1,0 +1,4 @@
+# Keep scripts LF in the working tree. Windows Git otherwise checks out CRLF.
+# docker/db-init is mounted into Postgres; *.sh includes the Keycloak bootstrap script.
+*.sh text eol=lf
+docker/db-init/** text eol=lf

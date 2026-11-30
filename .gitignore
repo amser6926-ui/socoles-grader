@@ -3,7 +3,8 @@ backend/build/
 .vs/
 .vscode/
 .env
-.* 
+.*
+!.gitattributes
 
 # legacy (to be removed)
 frontend-old/

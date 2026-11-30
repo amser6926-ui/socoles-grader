@@ -51,7 +51,13 @@ services:
       KEYCLOAK_INSTRUCTOR_PASSWORD: ${KEYCLOAK_INSTRUCTOR_PASSWORD:-}
     volumes:
       - ./docker/keycloak/ensure-client.sh:/ensure-client.sh:ro
-    entrypoint: ["/bin/bash", "/ensure-client.sh"]
+    # Strip CR before bash parses the script. A Windows checkout or a USB copy
+    # can leave CRLF in the mounted file; `set -o pipefail` then fails as an invalid option.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        while IFS= read -r line || [ -n "$$line" ]; do printf '%s\n' "$${line%$$'\r'}"; done < /ensure-client.sh | /bin/bash
     restart: "no"
 
   db:

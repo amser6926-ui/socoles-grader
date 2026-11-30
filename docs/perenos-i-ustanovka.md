@@ -97,11 +97,35 @@ docker compose build
 docker compose up -d
 ```
 
+Эту команду запускайте в том же окне PowerShell, что и предыдущие:
+
 ```powershell
 docker compose logs keycloak-bootstrap
 ```
 
-Сервис `keycloak-bootstrap` один раз правит уже существующий Keycloak и завершается. Он не переимпортирует realm и не стирает пользователей. В логе должно быть: регистрация выключена, адреса выхода записаны, имя SAQML test.
+Сервис `keycloak-bootstrap` один раз правит уже существующий Keycloak и завершается. Он не переимпортирует realm и не стирает пользователей. Успешный лог содержит, что регистрация выключена, адреса выхода записаны и имя экрана — SAQML test.
+
+Строка `ensure-client.sh: line 4: set: pipefail` значит, что сам bootstrap упал: у файла скрипта окончания строк Windows (CRLF), и Bash читает `pipefail` вместе с лишним символом возврата каретки. Это журнал контейнера в том же окне PowerShell. Другая оболочка здесь ни при чём.
+
+Образы frontend и backend заново не собирайте. В том же PowerShell подтяните исправление и пересоздайте только bootstrap. Каждую команду — отдельно:
+
+```powershell
+git fetch https://github.com/amser6926-ui/socoles-grader.git cursor/saqml-academy-product-8bf4
+```
+
+```powershell
+git checkout -B cursor/saqml-academy-product-8bf4 FETCH_HEAD
+```
+
+```powershell
+docker compose up -d --force-recreate keycloak-bootstrap
+```
+
+```powershell
+docker compose logs keycloak-bootstrap
+```
+
+Если `git checkout` сообщает о локальных изменениях, остановитесь и не делайте принудительный сброс. Контейнер перед запуском сам убирает символы возврата каретки из скрипта, поэтому копия на флешке без Git тоже запускается, даже если файл остался с окончаниями строк Windows.
 
 В клиент `socoles-frontend` realm `socoles` он записывает:
 
@@ -191,7 +215,7 @@ copy .env.example .env
 docker compose up -d --no-build
 ```
 
-В браузере только `http://localhost:3000`.
+В браузере только `http://localhost:3000`. Контейнер `keycloak-bootstrap` перед запуском убирает возврат каретки из скрипта, так что флешка без Git не зависит от настроек окончаний строк.
 
 Саморегистрация студентов выключена. Registration в Keycloak снова не включайте: студенты заводятся только списком. Преподавателя создайте одним из способов:
 
