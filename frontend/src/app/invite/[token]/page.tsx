@@ -6,7 +6,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { displayName } from '@/lib/rosterImport';
 import { m, uiError } from '@/i18n';
 
-export default function InviteAcceptPage({ params }: { params: Promise<{ token: string }> | { token: string } }) {
+export default function InviteAcceptPage({ params }: { params: Promise<{ token: string }> }) {
     const router = useRouter();
     const { setUser } = useAuth();
     const [token, setToken] = useState('');
@@ -22,12 +22,9 @@ export default function InviteAcceptPage({ params }: { params: Promise<{ token: 
     const [confirm, setConfirm] = useState('');
 
     useEffect(() => {
-        const value = params as { token?: string } | Promise<{ token: string }>;
-        if (value && typeof (value as Promise<{ token: string }>).then === 'function') {
-            (value as Promise<{ token: string }>).then((v) => setToken(v?.token || '')).catch(() => setToken(''));
-        } else {
-            setToken((value as { token?: string })?.token || '');
-        }
+        let cancelled = false;
+        params.then((value) => { if (!cancelled) setToken(value?.token || ''); }).catch(() => { if (!cancelled) setToken(''); });
+        return () => { cancelled = true; };
     }, [params]);
 
     useEffect(() => {
