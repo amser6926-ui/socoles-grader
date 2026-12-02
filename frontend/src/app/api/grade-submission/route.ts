@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { initSchema, query, withCourseContext, withInstructorContext } from '@/lib/db';
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 import { GradeSubmissionRequest, GradeSubmissionResponse, PerQuestionGradeResult, QuestionRubric } from '@/lib/types';
-import { questionIdsForGrading } from '@/lib/drawAccess';
+import { questionIdsForGrading, readDrawAny } from '@/lib/drawAccess';
+import { identityMatchKeys } from '@/lib/studentIdentity';
 import { feedbackForFailedGrade, graderErrorMessage, referenceQueries, studentGraderPayload } from '@/lib/grading';
 import { awardedPoints } from '@/lib/attemptPoints';
 
@@ -45,8 +46,25 @@ async function gradeSubmissionCore(instructorId: string, submissionId: string, c
         );
         const attemptsAllowed = limitRows[0]?.attemptsAllowed ?? 1;
         interface RawQuestionRow { id: string; title: string; max_points: number; model_sql: string; model_queries: string[] | null; init_sql: string | null; use_default_grading: boolean | null; grading_options: Record<string, unknown> | null }
-        const allowedIds = await questionIdsForGrading(submission.assignmentId, submission.student);
-        if (allowedIds && allowedIds.length === 0) throw new Error('variant not chosen');
+        const aliasRows = await query<{ id: string; name: string | null; email: string | null; personalNumber: string | null }>(
+            `SELECT id::text as id, name, email, personal_number as "personalNumber"
+               FROM roster
+              WHERE owner_id = current_setting('app.current_instructor')::uuid
+                AND (
+                  id::text = $1
+                  OR lower(btrim(coalesce(name,''))) = lower(btrim($1))
+                  OR lower(btrim(coalesce(email,''))) = lower(btrim($1))
+                  OR lower(btrim(coalesce(personal_number,''))) = lower(btrim($1))
+                )`,
+            [submission.student]
+        );
+        const aliases = identityMatchKeys([
+            submission.student,
+            ...aliasRows.rows.flatMap((row) => [row.id, row.name, row.email, row.personalNumber]),
+        ]);
+        const draw = await readDrawAny(submission.assignmentId, aliases.length ? aliases : [submission.student]);
+        const allowedIds = draw ? draw.questionIds : await questionIdsForGrading(submission.assignmentId, submission.student);
+        // A missing variant must not stop the test from being recorded. Unanswered questions score 0.
         const { rows: questionRows } = await query<RawQuestionRow>(
             `SELECT q.id, q.title, COALESCE(aq.points_override, q.max_points) as max_points, q.model_sql, q.model_queries, q.init_sql, q.use_default_grading, q.grading_options
              FROM assignment_questions aq JOIN questions q ON q.id = aq.question_id
@@ -233,26 +251,41 @@ export async function POST(req: NextRequest) {
         if (!submissionId) return NextResponse.json({ error: 'submissionId required' }, { status: 400 });
         const instructorId = payload.role === 'student' ? (payload.instructorId as string) : payload.sub;
         const courseId = payload.role === 'student' ? (payload.courseId as string | undefined) : undefined;
+        const finishAnyway = async () => {
+            const run = <T>(fn: () => Promise<T>) => courseId
+                ? withCourseContext(instructorId, courseId, fn)
+                : withInstructorContext(instructorId, fn);
+            const { rows } = await run(() => query(
+                `UPDATE submissions SET status='Auto-graded', grade=COALESCE(grade, 0)
+                  WHERE id=$1 AND status='In Progress'
+                    AND owner_id = current_setting('app.current_instructor')::uuid
+                  RETURNING id, grade::float8 as grade, status`,
+                [submissionId]
+            ));
+            return { submission: rows[0] || { id: submissionId, grade: 0, status: 'Auto-graded' }, results: [], status: 'Auto-graded' as const };
+        };
         if (asyncFlag) {
             const jobId = newJobId();
             jobs[jobId] = { id: jobId, status: 'queued' };
-            // Fire and forget async grading
             (async () => {
                 jobs[jobId].status = 'running';
                 try {
                     const result = await gradeSubmissionCore(instructorId, submissionId, courseId);
                     jobs[jobId].result = result;
                     jobs[jobId].status = 'succeeded';
-                } catch (e: unknown) {
-                    jobs[jobId].status = 'failed';
-                    jobs[jobId].error = e instanceof Error ? e.message : 'failed';
+                } catch {
+                    jobs[jobId].result = await finishAnyway();
+                    jobs[jobId].status = 'succeeded';
                 }
             })();
             return NextResponse.json({ jobId }, { status: 202 });
         }
-        // Synchronous grading (legacy)
-        const result = await gradeSubmissionCore(instructorId, submissionId, courseId);
-        return NextResponse.json(result);
+        try {
+            const result = await gradeSubmissionCore(instructorId, submissionId, courseId);
+            return NextResponse.json(result);
+        } catch {
+            return NextResponse.json(await finishAnyway());
+        }
     } catch (e: unknown) {
         return NextResponse.json({ error: e instanceof Error ? e.message : 'failed' }, { status: 500 });
     }

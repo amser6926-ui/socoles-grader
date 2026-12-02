@@ -5,7 +5,7 @@ import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 import { ensureDraw, readDrawAny } from '@/lib/drawAccess';
 import { canStartAssignmentAttempt, finishedAttemptCount, isFinishedAssignmentStatus } from '@/lib/attempts';
 import { activeStudentIdentity } from '@/lib/rosterAccess';
-import { chooseStudentKey } from '@/lib/studentIdentity';
+import { chooseStudentKey, identityMatchKeys } from '@/lib/studentIdentity';
 import { closeExpiredTests } from '@/lib/closeExpired';
 
 let initialized = false;
@@ -32,12 +32,16 @@ export async function GET(req: NextRequest) {
             const identity = await run(() => activeStudentIdentity(payload));
             if (!identity) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
             if (scope === 'mine' || !identity.evaluator) {
-                const keys = new Set<string>();
-                for (const value of [...identity.keys, identity.canonical, identity.name, payload.name, payload.email, payload.personalNumber]) {
-                    const text = String(value || '').trim().toLowerCase();
-                    if (text) keys.add(text);
-                }
-                studentParams = keys.size ? [...keys] : ['__none__'];
+                const keys = identityMatchKeys([
+                    ...identity.keys,
+                    identity.canonical,
+                    identity.name,
+                    payload.name,
+                    payload.email,
+                    payload.personalNumber,
+                    payload.sub,
+                ]);
+                studentParams = keys.length ? keys : ['__none__'];
             }
         }
         const filterClause = studentParams
@@ -98,14 +102,14 @@ export async function POST(req: Request) {
                 const identity = await activeStudentIdentity(payload);
                 if (!identity) return { error: 'forbidden', status: 403 as const };
                 const { rows: usedRows } = assignmentId ? await query<{ student: string }>(
-                    `SELECT student FROM assignment_draws WHERE assignment_id=$1 AND student = ANY($2::text[])
+                    `SELECT student FROM assignment_draws WHERE assignment_id=$1 AND lower(btrim(student)) = ANY($2::text[])
                        AND owner_id = current_setting('app.current_instructor')::uuid
                        AND course_id = current_setting('app.current_course', true)::uuid
                      UNION
-                     SELECT student FROM submissions WHERE assignment_id=$1 AND student = ANY($2::text[])
+                     SELECT student FROM submissions WHERE assignment_id=$1 AND lower(btrim(student)) = ANY($2::text[])
                        AND owner_id = current_setting('app.current_instructor')::uuid
                        AND course_id = current_setting('app.current_course', true)::uuid`,
-                    [assignmentId, identity.keys]
+                    [assignmentId, identityMatchKeys([...identity.keys, identity.canonical, identity.name])]
                 ) : { rows: [] as { student: string }[] };
                 effectiveStudent = chooseStudentKey(identity, usedRows.map((r) => r.student));
                 if (!effectiveStudent) return { error: 'student required', status: 400 as const };
@@ -113,19 +117,19 @@ export async function POST(req: Request) {
                 const { rows: existing } = await query<Submission>(
                     `SELECT id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status, started_at as "startedAt"
                        FROM submissions
-                      WHERE assignment_id=$1 AND student = ANY($2::text[]) AND status='In Progress'
+                      WHERE assignment_id=$1 AND lower(btrim(student)) = ANY($2::text[]) AND status='In Progress'
                         AND owner_id = current_setting('app.current_instructor')::uuid
                         AND course_id = current_setting('app.current_course', true)::uuid
                       ORDER BY created_at DESC LIMIT 1`,
-                    [assignmentId, identity.keys]
+                    [assignmentId, identityMatchKeys([...identity.keys, identity.canonical, identity.name])]
                 );
                 if (existing[0]) return { row: existing[0] };
                 const { rows: finishedRows } = await query<{ status: string }>(
                     `SELECT status FROM submissions
-                      WHERE assignment_id=$1 AND student = ANY($2::text[])
+                      WHERE assignment_id=$1 AND lower(btrim(student)) = ANY($2::text[])
                         AND owner_id = current_setting('app.current_instructor')::uuid
                         AND course_id = current_setting('app.current_course', true)::uuid`,
-                    [assignmentId, identity.keys]
+                    [assignmentId, identityMatchKeys(identity.keys)]
                 );
                 const { rows: limitRows } = await query<{ attemptsAllowed: number }>(
                     `SELECT attempts_allowed as "attemptsAllowed" FROM assignments WHERE id=$1

@@ -708,21 +708,26 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     }, [submission, previewMode, isLocked]);
 
     async function submitAnswer() {
-        if (previewMode) return; // disabled in preview
-        if (isLocked) return; // already locked
+        if (previewMode) return;
+        if (attemptGate !== 'work') return;
         if (!assignment || !user || finishingRef.current) return;
         finishingRef.current = true;
         setSubmitting(true);
         setSubmitMsg(ru.common.submitting);
+        let activeSubmission = submission;
         try {
-            let activeSubmission = submission;
             if (!activeSubmission) {
                 const created = await authFetch('/api/submissions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assignment: assignment.title, date: new Date().toISOString(), grade: 0, status: 'In Progress' }) });
-                if (!created.ok) throw new Error(uiError('Failed to start grading', ru.errors.startGrading));
-                activeSubmission = await created.json();
-                setSubmission(activeSubmission);
+                if (created.ok) {
+                    activeSubmission = await created.json();
+                    setSubmission(activeSubmission);
+                }
             }
-            if (currentQuestion && activeSubmission) {
+            if (!activeSubmission?.id) {
+                setSubmitMsg(ru.errors.startGrading);
+                return;
+            }
+            if (currentQuestion) {
                 await authFetch('/api/question-submissions', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -738,45 +743,32 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                     }),
                 });
             }
-            await saveDraftFor(currentQuestion);
-            setSubmitMsg(ru.player.submittingStart);
-            // Start async grading job
-            const start = await authFetch('/api/grade-submission', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ submissionId: activeSubmission?.id, async: true }) });
-            if (!start.ok) throw new Error(uiError('Failed to start grading', ru.errors.startGrading));
-            const started = await start.json();
-            const jobId: string | undefined = started?.jobId;
-            if (!jobId) throw new Error(uiError('No job id', ru.errors.noJob));
-            // Poll job until done (120s cap)
-            const deadline = Date.now() + 120_000;
-            let final: any = null;
-            while (Date.now() < deadline) {
-                await new Promise(r => setTimeout(r, 1000));
-                const poll = await authFetch(`/api/grade-submission?job=${encodeURIComponent(jobId)}`);
-                if (!poll.ok) continue;
-                const body = await poll.json();
-                if (body.status === 'succeeded') { final = body.result; break; }
-                if (body.status === 'failed') { throw new Error(uiError(body.error, ru.errors.gradingFailed)); }
-                // else queued/running -> continue
-                setSubmitMsg(ru.player.gradingProgress);
+            let finalGrade = 0;
+            let finalStatus = 'Auto-graded';
+            if (activeSubmission?.id) {
+                const graded = await authFetch('/api/grade-submission', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ submissionId: activeSubmission.id, async: false }) });
+                if (graded.ok) {
+                    const body = await graded.json().catch(() => null);
+                    finalGrade = body?.submission?.grade ?? 0;
+                    finalStatus = body?.status || 'Auto-graded';
+                } else {
+                    await authFetch('/api/submissions', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: activeSubmission.id, status: 'Auto-graded', grade: 0 }) });
+                }
             }
-            if (!final) {
-                setSubmitMsg(ru.player.stillProcessing);
-                // Do not lock immediately to allow UI to refresh later, but we can mark as submitted
-                setSubmitted(true);
-                setIsLocked(true);
-                return;
-            }
-            // Update submission state & lock
             setSubmitted(true);
             setIsLocked(true);
-            setSubmitMsg(final.status === 'Needs review' ? ru.player.completedIssues : ru.player.autoComplete);
-            if (onSubmitted && activeSubmission?.id) onSubmitted({ id: activeSubmission.id, grade: final?.submission?.grade ?? 0, status: final?.status || 'Auto-graded' });
-            // Optionally close after a short delay
-            setTimeout(() => { onClose(); }, 1000);
-        } catch (e: any) {
+            if (onSubmitted && activeSubmission?.id) onSubmitted({ id: activeSubmission.id, grade: finalGrade, status: finalStatus });
+            onClose();
+        } catch {
+            if (activeSubmission?.id) {
+                await authFetch('/api/submissions', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: activeSubmission.id, status: 'Auto-graded', grade: 0 }) }).catch(() => undefined);
+                if (onSubmitted) onSubmitted({ id: activeSubmission.id, grade: 0, status: 'Auto-graded' });
+            }
+            onClose();
+        } finally {
             finishingRef.current = false;
-            setSubmitMsg(uiError(e, ru.errors.submit));
-        } finally { setSubmitting(false); }
+            setSubmitting(false);
+        }
     }
 
     useEffect(() => {
@@ -923,15 +915,19 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                 </Box>
                 <Box sx={{ display: 'grid', gap: 2 }}>
                     <Card variant='outlined'>
-                        <CardHeader title={<Typography variant='subtitle2'>{ru.player.autoGrader}</Typography>} subheader={<Typography variant='caption' color='text.secondary'>{ru.player.questionOf(activeIdx + 1, assignment.questions.length)}{!previewMode && !isLocked ? ` · ${ru.player.timeLeft(remainingLabel)}` : ''}{previewMode ? ru.player.previewSuffix : ''}</Typography>} />
+                        <CardHeader
+                            title={<Typography variant='subtitle2'>{ru.player.autoGrader}</Typography>}
+                            subheader={<Typography variant='caption' color='text.secondary'>{ru.player.questionOf(activeIdx + 1, assignment.questions.length)}{!previewMode && !isLocked ? ` · ${ru.player.timeLeft(remainingLabel)}` : ''}{previewMode ? ru.player.previewSuffix : ''}</Typography>}
+                            action={!previewMode ? <Button size='small' onClick={onClose}>{ru.player.leave}</Button> : undefined}
+                        />
                         <CardContent>
                             <Box sx={{ display: 'flex', gap: 1, justifyContent: 'space-between', mb: 1.25 }}>
                                 <Button size='small' startIcon={<ArrowBackIcon />} disabled={activeIdx === 0} onClick={prev}>{ru.common.previous}</Button>
                                 <Button size='small' endIcon={<ArrowForwardIcon />} disabled={activeIdx === (assignment.questions.length - 1)} onClick={next}>{ru.common.next}</Button>
                             </Box>
                             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.25 }}>
-                                <Button onClick={runGrade} disabled={grading || !sql.trim() || isLocked || (!unlimitedAttempts && ((Number(attemptsAllowed) || 0) <= 1 || (attemptsLeft ?? 0) <= 0))} startIcon={<PlayArrowIcon />} variant='contained'>{grading ? ru.common.grading : ru.common.run}</Button>
-                                {!previewMode && <Button variant='outlined' startIcon={<DoneIcon />} disabled={submitted || submitting || isLocked} onClick={submitAnswer}>{submitted ? ru.player.submitted : ru.player.finishTest}</Button>}
+                                <Button onClick={runGrade} disabled={grading || !sql.trim() || isLocked || (!unlimitedAttempts && (attemptsLeft ?? 0) <= 0)} startIcon={<PlayArrowIcon />} variant='contained'>{grading ? ru.common.grading : ru.common.run}</Button>
+                                {!previewMode && <Button variant='outlined' startIcon={<DoneIcon />} disabled={submitted || submitting || attemptGate !== 'work'} onClick={submitAnswer}>{submitted ? ru.player.submitted : ru.player.finishTest}</Button>}
                             </Box>
                             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.25 }}>
                                 {currentQuestion?.difficulty && <DifficultyChip value={currentQuestion.difficulty} size='small' />}

@@ -451,22 +451,20 @@ export default function StudentArea({ active }: { active: string }) {
                         return number ? `${open.title} · ${m.variants.numberTitle(number)}` : open.title;
                     })()}
                     headerProps={{ height: 56 }}
-                    headerActions={<HeaderActions actions={[{ key: 'refresh-assign', label: m.common.refresh, ariaLabel: m.student.refreshAssignments, icon: <RefreshIcon fontSize='small' />, onClick: () => { void loadData('manual'); } }]} />}
+                    headerActions={playerAssignmentId ? undefined : <HeaderActions actions={[{ key: 'refresh-assign', label: m.common.refresh, ariaLabel: m.student.refreshAssignments, icon: <RefreshIcon fontSize='small' />, onClick: () => { void loadData('manual'); } }]} />}
                     headerActionsVariant='plain'
                 >
-                    {playerAssignmentId ? (
-                        reviewMode ? (
-                            <StudentSubmissionReview
-                                assignmentId={playerAssignmentId}
-                                onClose={() => { setPlayerAssignmentId(null); setReviewMode(false); refreshSubmissions(); }}
-                            />
-                        ) : (
+                    {playerAssignmentId && !reviewMode ? (
                             <StudentAssignmentPlayer
                                 assignmentId={playerAssignmentId}
-                                onClose={() => { setPlayerAssignmentId(null); refreshSubmissions(); }}
-                                onSubmitted={() => { refreshSubmissions(); setReviewMode(true); }}
+                                onClose={() => { setPlayerAssignmentId(null); setReviewMode(false); void refreshSubmissions(); }}
+                                onSubmitted={() => {
+                                    setPlayerAssignmentId(null);
+                                    setReviewMode(false);
+                                    void refreshSubmissions();
+                                    try { window.dispatchEvent(new CustomEvent('appshell:navigate', { detail: { id: 's-submissions' } })); } catch { /* ignore */ }
+                                }}
                             />
-                        )
                     ) : (
                         <AssignmentsGrid openEditor={(seed, aId) => { if (aId) { openAssignment(aId); } else { setSql(seed || sql); setEditorOpen(true); } }} assignments={assignments} startMode={(id) => attemptState(id).mode} highlightOverdueBorder />
                     )}
@@ -481,30 +479,28 @@ export default function StudentArea({ active }: { active: string }) {
                     headerActions={<HeaderActions actions={[{ key: 'refresh-subs', label: m.common.refresh, ariaLabel: m.student.refreshSubmissions, icon: <RefreshIcon fontSize='small' />, onClick: () => { void loadData('manual'); } }]} />}
                     headerActionsVariant='plain'
                 >
-                    {playerAssignmentId ? (
-                        reviewMode ? (
-                            <StudentSubmissionReview
-                                assignmentId={playerAssignmentId}
-                                onClose={() => { setPlayerAssignmentId(null); setReviewMode(false); refreshSubmissions(); }}
-                            />
-                        ) : (
-                            <StudentAssignmentPlayer
-                                assignmentId={playerAssignmentId}
-                                onClose={() => { setPlayerAssignmentId(null); refreshSubmissions(); }}
-                                onSubmitted={() => { refreshSubmissions(); setReviewMode(true); }}
-                            />
-                        )
+                    {playerAssignmentId && reviewMode ? (
+                        <StudentSubmissionReview
+                            assignmentId={playerAssignmentId}
+                            onClose={() => { setPlayerAssignmentId(null); setReviewMode(false); void refreshSubmissions(); }}
+                        />
                     ) : (
                         <StudentSubmissions
                             rows={submissions}
                             onOpenAssignment={(title) => {
                                 const target = assignments.find(a => a.title === title);
                                 if (!target) return;
+                                const mine = submissions.filter(s => s.assignmentId === target.id);
+                                const inProgress = mine.some(s => s.status === 'In Progress');
+                                const finished = finishedAttemptCount(mine) > 0;
+                                if (inProgress || !finished) {
+                                    setReviewMode(false);
+                                    setPlayerAssignmentId(target.id);
+                                    goToAssignments();
+                                    return;
+                                }
                                 setPlayerAssignmentId(target.id);
-                                const targetId = target.id;
-                                const mine = submissions.filter(s => s.assignmentId === targetId);
-                                const open = canStartAssignmentAttempt(target.attemptsAllowed ?? 3, finishedAttemptCount(mine), mine.some(s => s.status === 'In Progress'));
-                                setReviewMode(!open && finishedAttemptCount(mine) > 0);
+                                setReviewMode(true);
                             }}
                         />
                     )}

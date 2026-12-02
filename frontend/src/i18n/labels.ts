@@ -80,6 +80,7 @@ const FEEDBACK_EXACT: Record<string, string> = {
     'SYNTAX: The query is not parseable.': 'СИНТАКСИС: запрос не разбирается.',
     'SEMANTICS: Correct! Well done.': 'СЕМАНТИКА: верно. Отличная работа.',
     'SEMANTICS: Since the query is not parseable, we could not verify the semantics.': 'СЕМАНТИКА: запрос не разбирается, поэтому семантику проверить нельзя.',
+    'The query is not parseable. Therefore, the semantics could not be verified.': 'Запрос не разбирается, поэтому семантику проверить нельзя.',
     'SEMANTICS: The query does not have correct semantics.': 'СЕМАНТИКА: смысл запроса неверен.',
     'The query failed to process in syntax analysis.': 'Запрос не прошёл синтаксический разбор.',
     'DBMS crashed.': 'СУБД аварийно завершила работу.',
@@ -154,7 +155,7 @@ export function csvHeaderLabel(header: string): string {
 /** Translate known grader/UI feedback lines. Leaves SQL and unknown instructor text unchanged. */
 export function displayFeedback(text: string): string {
     if (!text) return text;
-    const trimmed = text.trim();
+    const trimmed = text.trim().replace(/^["'«]+|["'»]+$/g, '').trim();
     if (FEEDBACK_EXACT[trimmed]) return FEEDBACK_EXACT[trimmed];
     const collapsed = normalizeFeedback(trimmed);
     const exactCollapsed = Object.keys(FEEDBACK_EXACT).find((key) => normalizeFeedback(key) === collapsed);

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { initSchema, query, withCourseContext, withInstructorContext } from '@/lib/db';
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 import { activeStudentIdentity } from '@/lib/rosterAccess';
+import { identityMatchKeys } from '@/lib/studentIdentity';
 import { studentMayUseQuestion } from '@/lib/drawAccess';
 
 let initialized = false; async function ensureInit() { if (!initialized) { await initSchema(); initialized = true; } }
@@ -104,10 +105,10 @@ export async function POST(req: NextRequest) {
                 const identity = await activeStudentIdentity(payload);
                 if (!identity) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
                 const parent = await query<{ student: string }>(
-                    `SELECT student FROM submissions WHERE id=$1 AND student = ANY($2::text[])
+                    `SELECT student FROM submissions WHERE id=$1 AND lower(btrim(student)) = ANY($2::text[])
                        AND owner_id = current_setting('app.current_instructor')::uuid
                        AND course_id = current_setting('app.current_course', true)::uuid LIMIT 1`,
-                    [submissionId, identity.keys]
+                    [submissionId, identityMatchKeys([...identity.keys, identity.canonical, identity.name])]
                 );
                 if (!parent.rows.length) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
                 effectiveStudent = parent.rows[0].student;

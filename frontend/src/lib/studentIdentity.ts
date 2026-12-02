@@ -14,6 +14,11 @@ export function identityKeys(parts: IdentityParts): string[] {
     return [...new Set(values)];
 }
 
+/** Lowercase keys for SQL `lower(btrim(student)) = ANY(...)`. */
+export function identityMatchKeys(values: Array<string | null | undefined>): string[] {
+    return [...new Set(values.map((v) => (v || '').trim().toLowerCase()).filter(Boolean))];
+}
+
 /**
  * Keep new submissions on a key that already holds a draw or a grade.
  * Otherwise use the personal number so history is not split and not overwritten.

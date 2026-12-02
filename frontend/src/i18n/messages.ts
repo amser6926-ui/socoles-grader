@@ -200,6 +200,7 @@ export const m = {
         previewSuffix: ' · Предпросмотр',
         pointScore: 'Балл',
         finishTest: 'Завершить тест',
+        leave: 'К списку',
         timeLeft: (clock: string) => `Осталось ${clock}`,
         timeKeepsGoing: 'Время не останавливается, если закрыть страницу.',
         attemptsLeft: (n: number | string) => `Осталось попыток: ${n}`,

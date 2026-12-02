@@ -59,6 +59,7 @@ test('known grader feedback is translated without eating SQL', () => {
     assert.ok(shown.includes(sql));
     assert.equal(displayFeedback('student wrote: keep this comment'), 'student wrote: keep this comment');
     assert.match(displayFeedback('Autograder unavailable or timed out.'), /Автопроверка/);
+    assert.match(displayFeedback('"The query is not parseable. Therefore, the semantics could not be verified."'), /семантику/);
 });
 
 test('dates and numbers use the Russian locale', () => {
