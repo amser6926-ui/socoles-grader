@@ -100,6 +100,8 @@ export default function StudentSubmissions({ rows = [] as any[], onRefresh, onOp
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(auto-fill,minmax(360px,1fr))' } }}>
                 {localRows.map((s: any) => {
                     const isFinished = ['Submitted', 'Auto-graded', 'Needs review'].includes(s.status);
+                    const same = localRows.filter((row) => row.assignmentId && row.assignmentId === s.assignmentId);
+                    const attemptNo = same.length > 1 ? same.filter((row) => String(row.date) <= String(s.date)).length : 0;
                     const underReview = pendingBySubmission[s.id];
                     const meta = metaById.get(s.assignmentId);
                     const dueMs = parseDueMs(meta?.due);
@@ -129,7 +131,7 @@ export default function StudentSubmissions({ rows = [] as any[], onRefresh, onOp
                             <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
                                 <Box sx={{ flex: 1, minWidth: 0 }}>
                                     <Typography variant="subtitle2" sx={{ fontWeight: 600, lineHeight: 1.25, pr: 1, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{meta?.title ?? '—'}</Typography>
-                                    <Typography variant="caption" color="text.secondary">{isFinished ? m.submissions.submitted : m.submissions.started}: {formatDateTimeDDMMYYYYHHmm(s.date)}</Typography>
+                                    <Typography variant="caption" color="text.secondary">{isFinished ? m.submissions.submitted : m.submissions.started}: {formatDateTimeDDMMYYYYHHmm(s.date)}{attemptNo ? ` · ${m.common.attemptN(attemptNo)}` : ''}</Typography>
                                 </Box>
                                 <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5 }}>
                                     {meta?.difficulty && <DifficultyChip value={meta.difficulty} size='small' />}

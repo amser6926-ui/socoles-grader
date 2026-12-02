@@ -31,6 +31,7 @@ export default function ClassRoster() {
     const [editRow, setEditRow] = useState<RosterEntry | null>(null);
     // hidden file input ref for import CSV
     const inputRef = useRef<HTMLInputElement | null>(null);
+    const photoRef = useRef<HTMLInputElement | null>(null);
     const [search, setSearch] = useState('');
     const [showRemoved, setShowRemoved] = useState(false);
     type RosterSortKey = 'groupNumber' | 'lastName' | 'firstName' | 'patronymic' | 'personalNumber' | 'status';
@@ -162,6 +163,27 @@ export default function ClassRoster() {
             setNote(ru.roster.imported(count));
             if (Array.isArray(data?.errors) && data.errors.length) setErr(data.errors.join(' '));
             await load();
+        } catch (err: unknown) {
+            setErr(uiError(err, ru.roster.importFailed));
+        } finally {
+            setBusy(false);
+            evt.target.value = '';
+        }
+    }
+
+    async function onPhotos(evt: React.ChangeEvent<HTMLInputElement>) {
+        const files = evt.target.files;
+        if (!files?.length) return;
+        setBusy(true);
+        setErr('');
+        try {
+            const body = new FormData();
+            Array.from(files).forEach((file) => body.append('files', file));
+            const res = await authFetch('/api/roster/photos', { method: 'POST', body });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data?.error || 'Failed');
+            setNote(ru.roster.photosSaved(Array.isArray(data?.saved) ? data.saved.length : 0));
+            if (Array.isArray(data?.missed) && data.missed.length) setErr(ru.roster.photosMissed(data.missed.length));
         } catch (err: unknown) {
             setErr(uiError(err, ru.roster.importFailed));
         } finally {
@@ -400,6 +422,12 @@ export default function ClassRoster() {
                         ariaLabel: ru.roster.fileHelp,
                         icon: <UploadFileIcon fontSize='small' />,
                         onClick: () => { inputRef.current?.click(); },
+                    }, {
+                        key: 'photos',
+                        label: ru.roster.photos,
+                        ariaLabel: ru.roster.photosHelp,
+                        icon: <UploadFileIcon fontSize='small' />,
+                        onClick: () => { photoRef.current?.click(); },
                     }] : []),
                     ...(isInstructor ? [{
                         key: 'links',
@@ -428,6 +456,7 @@ export default function ClassRoster() {
                 ]}
             />
             {(isInstructor || isTA) && <input ref={inputRef} hidden accept='.txt,text/plain' type='file' onChange={onTxt} />}
+            {(isInstructor || isTA) && <input ref={photoRef} hidden accept='image/jpeg,image/png,image/webp' type='file' multiple onChange={onPhotos} />}
         </>
     );
 
@@ -437,6 +466,7 @@ export default function ClassRoster() {
                 {(isInstructor || isTA) && (
                     <Box sx={{ mb: 2 }}>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{ru.roster.fileHelp}</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{ru.roster.photosHelp}</Typography>
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-end' }} sx={{ flexWrap: 'wrap' }}>
                         <TextField size="small" label={ru.roster.lastName} value={lastName} onChange={(e) => setLastName(e.target.value)} />
                         <TextField size="small" label={ru.roster.firstName} value={firstName} onChange={(e) => setFirstName(e.target.value)} />
@@ -472,7 +502,7 @@ export default function ClassRoster() {
                         />
                     )}
                 </Stack>
-                <Table size="small">
+                <Table size="small" sx={{ '& .MuiTableCell-root': { py: 0.25, px: 1, whiteSpace: 'nowrap' }, '& .MuiChip-root': { height: 22 }, '& .MuiFormControlLabel-root': { mr: 0 } }}>
                     <TableHead>
                         <TableRow>
                             <TableCell width={56}>#</TableCell>
@@ -514,7 +544,7 @@ export default function ClassRoster() {
                                             }
                                             return statusLabel(r.status);
                                         })()}
-                                        sx={{ height: 'auto', maxWidth: 160, '& .MuiChip-label': { whiteSpace: 'normal' } }}
+                                        sx={{ height: 22, maxWidth: 160 }}
                                         color={(() => {
                                             const inv = invitesByRoster[r.id];
                                             if (r.status === 'Invited' && inv?.expiresAt && !inv.usedAt) {
@@ -540,7 +570,7 @@ export default function ClassRoster() {
                                     {r.status !== 'Removed' ? (
                                         <Tooltip title={ru.roster.taLong} arrow>
                                             <FormControlLabel
-                                                sx={{ ml: 0, whiteSpace: 'normal' }}
+                                                sx={{ ml: 0, my: 0 }}
                                                 control={<Switch size="small" checked={!!r.evaluator} onChange={async (_, checked) => {
                                                     try {
                                                         setBusy(true);

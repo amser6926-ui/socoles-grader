@@ -62,9 +62,13 @@ import FeedbackList from '@/components/FeedbackList';
 import GradeDisplay from '@/components/GradeDisplay';
 import { difficultyLabel, formatDue, m as ru, protocolLabel, uiError } from '@/i18n';
 import { groupQuestionsByTopic, QUESTION_TOPICS } from '@/lib/questionTopics';
+import { TopicGroups } from '@/components/TopicGroups';
+import { ColumnSpecEditor, ColumnSpecView } from '@/components/ColumnSpecTable';
+import type { ColumnSpec } from '@/lib/columnSpec';
+import { cleanColumnSpec } from '@/lib/columnSpec';
 
 /** Bank table moved above component to avoid any transient name resolution issues */
-function BankTable({ rows = [] as Question[], loading, onEdit, selectedId, onSelect, onAssign, onDelete }: { rows?: Question[]; loading: boolean; onEdit: (id: string) => void; selectedId?: string | null; onSelect?: (id: string) => void; onAssign?: (id: string) => void; onDelete?: (id: string) => void }) {
+function BankTable({ rows = [] as Question[], groups = [] as string[], loading, onEdit, selectedId, onSelect, onAssign, onDelete, onRename }: { rows?: Question[]; groups?: string[]; loading: boolean; onEdit: (id: string) => void; selectedId?: string | null; onSelect?: (id: string) => void; onAssign?: (id: string) => void; onDelete?: (id: string) => void; onRename?: (from: string, to: string) => void }) {
     const safeRows = Array.isArray(rows) ? rows : [];
     const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
     const [menuRowId, setMenuRowId] = useState<string | null>(null);
@@ -78,12 +82,13 @@ function BankTable({ rows = [] as Question[], loading, onEdit, selectedId, onSel
             {!safeRows.length && !loading && (
                 <Typography variant='body2' color='text.secondary' sx={{ p: 1, whiteSpace: 'normal' }}>{ru.questions.none}</Typography>
             )}
-            <Box sx={{ display: 'grid', gap: 2, opacity: loading ? 0.5 : 1 }}>
-                {groupQuestionsByTopic(safeRows).map((group) => (
-                    <Box key={group.topic || 'none'}>
-                        <Typography variant='subtitle2' sx={{ mb: 1 }}>{group.topic || ru.questions.topicNone}</Typography>
+            <Box sx={{ opacity: loading ? 0.5 : 1 }}>
+                <TopicGroups
+                    groups={groupQuestionsByTopic(safeRows, groups)}
+                    onRename={onRename}
+                    render={(items) => (
                         <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(2, 1fr)' } }}>
-                {group.items.map(q => (
+                {(items as Question[]).map(q => (
                     <QuestionCard
                         key={q.id}
                         id={q.id}
@@ -99,8 +104,8 @@ function BankTable({ rows = [] as Question[], loading, onEdit, selectedId, onSel
                     />
                 ))}
                         </Box>
-                    </Box>
-                ))}
+                    )}
+                />
             </Box>
             <Menu
                 anchorEl={menuAnchor}
@@ -178,6 +183,10 @@ export default function QuestionManager() {
     const [editingId, setEditingId] = useState<string | null>(null);
     // data state
     const [questions, setQuestions] = useState<Question[]>([]);
+    const [groups, setGroups] = useState<string[]>([]);
+    const [groupName, setGroupName] = useState('');
+    const emptySpec: ColumnSpec = { tableName: '', columns: [] };
+    const [columnSpec, setColumnSpec] = useState<ColumnSpec>(emptySpec);
     // page view state: 'list' (bank) or 'editor'
     const [view, setView] = useState<'list' | 'editor'>('list');
     // assignment chooser state
@@ -385,6 +394,11 @@ export default function QuestionManager() {
             if (!res.ok) throw new Error(`Failed to load (${res.status})`);
             const data = await res.json();
             setQuestions(Array.isArray(data) ? data : []);
+            const gRes = await authFetch('/api/question-groups');
+            if (gRes.ok) {
+                const rows = await gRes.json();
+                setGroups(Array.isArray(rows) ? rows.map((row: { name?: string }) => String(row.name || '')).filter(Boolean) : []);
+            }
         } catch (e: any) {
             setError(uiError(e, ru.errors.loadQuestions));
         } finally { setLoading(false); }
@@ -395,6 +409,7 @@ export default function QuestionManager() {
     function resetForm() {
         setTitle('');
         setTopic('');
+        setColumnSpec({ tableName: '', columns: [] });
         setDifficulty('Intermediate');
         setDataset('Library');
         setMaxPoints(15);
@@ -446,6 +461,7 @@ export default function QuestionManager() {
         const payload: NewQuestionPayload & { id?: string; useDefaultGrading?: boolean; gradingOptions?: GradingOptionsType } = {
             title: title.trim(),
             topic: topic || null,
+            columnSpec,
             difficulty,
             maxPoints: Number(maxPoints) || 0,
             dataset,
@@ -484,6 +500,7 @@ export default function QuestionManager() {
             setEditingId(q.id);
             setTitle(q.title || '');
             setTopic(q.topic || '');
+            setColumnSpec(cleanColumnSpec(q.columnSpec) || { tableName: '', columns: [] });
             setDifficulty(q.difficulty || 'Intermediate');
             setDataset(q.dataset || 'Library');
             setMaxPoints(q.maxPoints || 0);
@@ -675,7 +692,7 @@ export default function QuestionManager() {
                                 <TextField label={ru.common.title} placeholder={ru.questions.titlePh} variant="outlined" fullWidth value={title} onChange={(e) => setTitle(e.target.value)} />
                                 <TextField select label={ru.questions.topic} helperText={ru.questions.topicHelp} value={topic} onChange={(e) => setTopic(e.target.value)} variant="outlined" fullWidth sx={{ mt: 2 }}>
                                     <MenuItem value="">{ru.questions.topicNone}</MenuItem>
-                                    {QUESTION_TOPICS.map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
+                                    {[...new Set([...QUESTION_TOPICS, ...groups, topic].filter(Boolean))].map((item) => <MenuItem key={item} value={item}>{item}</MenuItem>)}
                                 </TextField>
                             </Box>
                             <Box>
@@ -711,6 +728,7 @@ export default function QuestionManager() {
                             </Box>
                             <Box sx={{ gridColumn: '1 / -1' }}>
                                 <RichTextEditor label={ru.questions.prompt} value={prompt} onChange={setPrompt} placeholder={ru.questions.promptHelp} />
+                                <Box sx={{ mt: 2 }}><ColumnSpecEditor value={columnSpec} onChange={setColumnSpec} /></Box>
                             </Box>
                             {/* Grading parameters selector */}
                             <Box sx={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
@@ -790,7 +808,24 @@ export default function QuestionManager() {
 
                 {view === 'list' && (
                     <Box sx={{ p: { xs: 1.5, md: 2 }, borderRadius: 2, bgcolor: 'transparent', backgroundImage: 'none' }}>
-                        <BankTable rows={questions} loading={loading} onEdit={loadQuestionDetail} selectedId={selectedId} onSelect={setSelectedId} onAssign={openAssignChooser} onDelete={deleteQuestion} />
+                        <Box sx={{ display: 'flex', gap: 1, mb: 1.5, flexWrap: 'wrap' }}>
+                            <TextField size="small" label={ru.questions.groupName} value={groupName} onChange={(e) => setGroupName(e.target.value)} />
+                            <Button size="small" variant="outlined" disabled={!groupName.trim()} onClick={() => {
+                                const name = groupName.trim();
+                                void authFetch('/api/question-groups', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }).then(async (res) => {
+                                    if (!res.ok) return;
+                                    setGroups((list) => list.includes(name) ? list : [...list, name]);
+                                    setGroupName('');
+                                });
+                            }}>{ru.questions.addGroup}</Button>
+                        </Box>
+                        <BankTable rows={questions} groups={groups} loading={loading} onEdit={loadQuestionDetail} selectedId={selectedId} onSelect={setSelectedId} onAssign={openAssignChooser} onDelete={deleteQuestion} onRename={(from, to) => {
+                            void authFetch('/api/question-groups', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }) }).then(async (res) => {
+                                if (!res.ok) return;
+                                setGroups((list) => [...new Set(list.map((item) => item === from ? to : item).concat(to))]);
+                                setQuestions((list) => list.map((item) => item.topic === from ? { ...item, topic: to } : item));
+                            });
+                        }} />
                         {error && <Typography variant="caption" color="error" sx={{ mt: 1 }}>{error}</Typography>}
                     </Box>
                 )}
@@ -856,6 +891,7 @@ export default function QuestionManager() {
                                             <Chip size='small' color='default' variant='outlined' label={ru.questions.attemptsUsed(attemptsUsed)} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />
                                         </Box>
                                         <Box>
+                                            <ColumnSpecView spec={cleanColumnSpec(previewData?.columnSpec) || columnSpec} />
                                             <PromptWithHint
                                                 prompt={String(previewData?.prompt || prompt || ru.common.noPrompt)}
                                                 hint={String(previewData?.hints || hints || '')}

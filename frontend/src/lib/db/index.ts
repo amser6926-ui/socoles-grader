@@ -273,6 +273,16 @@ export async function initSchema() {
     await query(`ALTER TABLE questions ADD COLUMN IF NOT EXISTS course_id UUID NULL REFERENCES courses(id) ON DELETE CASCADE;`);
     await query(`ALTER TABLE questions ALTER COLUMN course_id SET DEFAULT current_setting('app.current_course', true)::uuid;`);
     await query(`ALTER TABLE questions ADD COLUMN IF NOT EXISTS topic TEXT NULL;`);
+    await query(`ALTER TABLE questions ADD COLUMN IF NOT EXISTS column_spec JSONB NULL;`);
+    await query(`CREATE TABLE IF NOT EXISTS question_groups (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name TEXT NOT NULL,
+      owner_id UUID REFERENCES instructors(id) ON DELETE CASCADE,
+      course_id UUID NULL REFERENCES courses(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );`);
+    await query(`ALTER TABLE question_groups ALTER COLUMN course_id SET DEFAULT current_setting('app.current_course', true)::uuid;`);
+    await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_question_groups_name ON question_groups (owner_id, course_id, lower(name));`);
 
     // Reusable datasets containing init SQL that can be referenced by questions
     await query(`CREATE TABLE IF NOT EXISTS datasets (
@@ -519,6 +529,8 @@ export async function initSchema() {
     await query(`ALTER TABLE roster ADD COLUMN IF NOT EXISTS patronymic TEXT;`);
     await query(`ALTER TABLE roster ADD COLUMN IF NOT EXISTS personal_number TEXT;`);
     await query(`ALTER TABLE roster ADD COLUMN IF NOT EXISTS group_number TEXT;`);
+    await query(`ALTER TABLE roster ADD COLUMN IF NOT EXISTS photo BYTEA;`);
+    await query(`ALTER TABLE roster ADD COLUMN IF NOT EXISTS photo_type TEXT;`);
     await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_roster_owner_course_personal ON roster(owner_id, course_id, personal_number) WHERE personal_number IS NOT NULL AND status <> 'Removed';`);
 
     // Invite tokens for students to join a class roster
@@ -633,6 +645,7 @@ export async function initSchema() {
       'assignment_feedback_survey',
       'assignment_variants',
       'assignment_draws',
+      'question_groups',
     ];
 
     for (const t of instructorScopedTables) {
@@ -662,7 +675,7 @@ export async function initSchema() {
 
     // If no rows remain with NULL course_id, enforce NOT NULL constraints (best effort)
     try {
-      const mustNotNull = ['questions', 'datasets', 'assignments', 'submissions', 'assignment_questions', 'question_submissions', 'question_submission_attempts', 'roster', 'invites', 'question_review_requests', 'question_review_request_messages', 'assignment_feedback_survey', 'assignment_variants', 'assignment_draws'];
+      const mustNotNull = ['questions', 'datasets', 'assignments', 'submissions', 'assignment_questions', 'question_submissions', 'question_submission_attempts', 'roster', 'invites', 'question_review_requests', 'question_review_request_messages', 'assignment_feedback_survey', 'assignment_variants', 'assignment_draws', 'question_groups'];
       for (const t of mustNotNull) {
         const { rows: nullCheck } = await query<{ count: string }>(`SELECT COUNT(*)::text as count FROM ${t} WHERE course_id IS NULL`);
         if (nullCheck[0] && nullCheck[0].count === '0') {

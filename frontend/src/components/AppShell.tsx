@@ -141,6 +141,24 @@ export default function AppShell() {
         void refreshCourseName();
     }, [refreshCourseName]);
 
+    const [photoUrl, setPhotoUrl] = useState<string>('');
+    useEffect(() => {
+        if (role !== 'student' || !user?.token) { setPhotoUrl(''); return; }
+        let cancelled = false;
+        let objectUrl = '';
+        (async () => {
+            try {
+                const res = await authFetch('/api/student/photo');
+                if (!res.ok) { if (!cancelled) setPhotoUrl(''); return; }
+                const blob = await res.blob();
+                if (cancelled) return;
+                objectUrl = URL.createObjectURL(blob);
+                setPhotoUrl(objectUrl);
+            } catch { if (!cancelled) setPhotoUrl(''); }
+        })();
+        return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+    }, [role, user?.token, authFetch]);
+
     const [overflowEl, setOverflowEl] = useState<HTMLElement | null>(null);
     const overflowOpen = Boolean(overflowEl);
     const [courseMenuEl, setCourseMenuEl] = useState<HTMLElement | null>(null);
@@ -218,6 +236,7 @@ export default function AppShell() {
                     <IconButton color="inherit" onClick={handleSignOut} title={m.common.signOut} aria-label={m.common.signOut} sx={{ bgcolor: 'rgba(0,0,0,0.15)', '&:hover': { bgcolor: 'rgba(0,0,0,0.25)' } }}>
                         <LogoutIcon />
                     </IconButton>
+                    {role === 'instructor' && (
                     <IconButton
                         color="inherit"
                         onClick={(e) => setOverflowEl(e.currentTarget)}
@@ -227,6 +246,8 @@ export default function AppShell() {
                     >
                         <MoreVertIcon />
                     </IconButton>
+                    )}
+                    {role === 'instructor' && (
                     <Menu
                         anchorEl={overflowEl}
                         open={overflowOpen}
@@ -234,12 +255,11 @@ export default function AppShell() {
                         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
                         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
                     >
-                        {role === 'instructor' && (
-                            <MenuItem onClick={() => void openChangeCourse()}>
-                                {m.shell.changeCourse}
-                            </MenuItem>
-                        )}
+                        <MenuItem onClick={() => void openChangeCourse()}>
+                            {m.shell.changeCourse}
+                        </MenuItem>
                     </Menu>
+                    )}
                     <Menu
                         anchorEl={courseMenuEl}
                         open={courseMenuOpen}
@@ -265,7 +285,7 @@ export default function AppShell() {
             }}>
                 <Toolbar />
                 <Box sx={{ px: 2, py: 1.5, display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                    <Avatar src={role === 'student' ? '/icons/reading-book.png' : '/icons/teacher.png'} alt={role === 'student' ? m.nav.studentAlt : m.nav.instructorAlt} sx={{ width: 56, height: 56, bgcolor: 'secondary.main' }} />
+                    <Avatar src={role === 'student' ? (photoUrl || '/icons/reading-book.png') : '/icons/teacher.png'} alt={role === 'student' ? m.nav.studentAlt : m.nav.instructorAlt} sx={{ width: 56, height: 56, bgcolor: 'secondary.main' }} />
                     <Box sx={{ minWidth: 0 }}>
                         <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2, overflowWrap: 'anywhere' }}>{user?.name || '—'}</Typography>
                         <Typography variant="body1" color="text.secondary">{roleLabel(role, user?.evaluator)}</Typography>

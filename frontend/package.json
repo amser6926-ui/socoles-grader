@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test:i18n": "node --experimental-strip-types --test src/i18n/i18n.test.ts src/lib/variantDraw.test.ts src/lib/grading.test.ts src/lib/attempts.test.ts src/lib/rosterImport.test.ts src/lib/questionTopics.test.ts src/lib/variantGroups.test.ts src/lib/studentIdentity.test.ts src/lib/attemptPoints.test.ts"
+    "test:i18n": "node --experimental-strip-types --test src/i18n/i18n.test.ts src/lib/variantDraw.test.ts src/lib/grading.test.ts src/lib/attempts.test.ts src/lib/rosterImport.test.ts src/lib/questionTopics.test.ts src/lib/variantGroups.test.ts src/lib/studentIdentity.test.ts src/lib/attemptPoints.test.ts src/lib/columnSpec.test.ts"
   },
   "dependencies": {
     "@codemirror/lang-sql": "^6.10.0",

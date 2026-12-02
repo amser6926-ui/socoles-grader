@@ -27,6 +27,8 @@ import type { Assignment, AssignmentWithQuestions, Question } from '@/lib/types'
 import DifficultyChip from '@/components/DifficultyChip';
 import { m as ru, statusLabel, uiError } from '@/i18n';
 import { variantPublicNumber } from '@/lib/variantGroups';
+import { groupQuestionsByTopic } from '@/lib/questionTopics';
+import { TopicGroups } from '@/components/TopicGroups';
 
 interface PickerProps {
     assignment: Assignment | AssignmentWithQuestions | null;
@@ -34,7 +36,7 @@ interface PickerProps {
 }
 
 export interface AssignmentQuestionPickerHandle {
-    save: () => Promise<void> | void;
+    save: () => Promise<boolean | void> | void;
 }
 
 const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, PickerProps>(function AssignmentQuestionPicker({ assignment, onClose }, ref) {
@@ -43,6 +45,7 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
     const [loadingLinks, setLoadingLinks] = useState(false);
     const [savingOrder, setSavingOrder] = useState(false);
     const [bank, setBank] = useState<Question[]>([]);
+    const [groups, setGroups] = useState<string[]>([]);
     const [linked, setLinked] = useState<any[]>([]); // each has question fields + position + pointsOverride
     const [filter, setFilter] = useState('');
     const [error, setError] = useState<string | null>(null);
@@ -71,6 +74,11 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
             if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || 'Failed');
             const data = await res.json();
             setBank(data);
+            const gRes = await authFetch('/api/question-groups');
+            if (gRes.ok) {
+                const rows = await gRes.json();
+                setGroups(Array.isArray(rows) ? rows.map((row: { name?: string }) => String(row.name || '')).filter(Boolean) : []);
+            }
         } catch (e: any) { setError(uiError(e, ru.errors.loadQuestions)); } finally { setLoadingBank(false); }
     }
     async function loadLinked() {
@@ -183,7 +191,8 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
                 }
             }
             await loadLinked();
-        } catch (e: any) { setError(uiError(e, ru.errors.reorder)); } finally { setSavingOrder(false); }
+            return true;
+        } catch (e: any) { setError(uiError(e, ru.errors.reorder)); return false; } finally { setSavingOrder(false); }
     }
 
     const bankIds = useMemo(() => new Set(linked.map(l => l.questionId)), [linked]);
@@ -235,33 +244,42 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
                                 <CircularProgress size={20} />
                             </Box>
                         )}
-                        {!loadingBank && filteredBank.map(q => {
-                            const isLinked = bankIds.has(q.id);
-                            return (
-                                <Card key={q.id} variant="outlined" sx={{ borderColor: isLinked ? 'primary.main' : 'divider', opacity: isLinked ? 0.95 : 1 }}>
-                                    <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
-                                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                                            <Typography variant='body2' fontWeight={600} title={q.title} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{q.title}</Typography>
-                                            {isLinked && <Chip label={ru.picker.linkedChip} size='small' color='primary' variant='outlined' sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />}
-                                        </Box>
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: .75, flexWrap: 'wrap' }}>
-                                            <DifficultyChip value={q.difficulty} />
-                                            <Chip size='small' label={statusLabel(q.status)} color={q.status === 'Published' ? 'primary' : 'default'} variant={q.status === 'Published' ? 'outlined' : 'filled'} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />
-                                            <Chip size='small' label={ru.picker.maxPts(q.maxPoints)} variant='outlined' sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />
-                                        </Box>
-                                    </CardContent>
-                                    <CardActions sx={{ pt: 0, pb: 1, pr: 1, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                                        <Tooltip title={isLinked ? ru.picker.already : ru.picker.add}>
-                                            <span>
-                                                <IconButton size='small' disabled={isLinked || !assignId} onClick={() => addQuestion(q)} aria-label={ru.picker.addTitle(q.title)}>
-                                                    <AddIcon fontSize='inherit' />
-                                                </IconButton>
-                                            </span>
-                                        </Tooltip>
-                                    </CardActions>
-                                </Card>
-                            );
-                        })}
+                        {!loadingBank && (
+                            <TopicGroups
+                                groups={groupQuestionsByTopic(filteredBank, groups)}
+                                render={(items) => (
+                                    <Box sx={{ display: 'grid', gap: 1 }}>
+                                        {(items as Question[]).map((q) => {
+                                            const isLinked = bankIds.has(q.id);
+                                            return (
+                                                <Card key={q.id} variant="outlined" sx={{ borderColor: isLinked ? 'primary.main' : 'divider', opacity: isLinked ? 0.95 : 1 }}>
+                                                    <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
+                                                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                                                            <Typography variant='body2' fontWeight={600} title={q.title} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{q.title}</Typography>
+                                                            {isLinked && <Chip label={ru.picker.linkedChip} size='small' color='primary' variant='outlined' sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />}
+                                                        </Box>
+                                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: .75, flexWrap: 'wrap' }}>
+                                                            <DifficultyChip value={q.difficulty} />
+                                                            <Chip size='small' label={statusLabel(q.status)} color={q.status === 'Published' ? 'primary' : 'default'} variant={q.status === 'Published' ? 'outlined' : 'filled'} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />
+                                                            <Chip size='small' label={ru.picker.maxPts(q.maxPoints)} variant='outlined' sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />
+                                                        </Box>
+                                                    </CardContent>
+                                                    <CardActions sx={{ pt: 0, pb: 1, pr: 1, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                                                        <Tooltip title={isLinked ? ru.picker.already : ru.picker.add}>
+                                                            <span>
+                                                                <IconButton size='small' disabled={isLinked || !assignId} onClick={() => addQuestion(q)} aria-label={ru.picker.addTitle(q.title)}>
+                                                                    <AddIcon fontSize='inherit' />
+                                                                </IconButton>
+                                                            </span>
+                                                        </Tooltip>
+                                                    </CardActions>
+                                                </Card>
+                                            );
+                                        })}
+                                    </Box>
+                                )}
+                            />
+                        )}
                         {!loadingBank && !filteredBank.length && (
                             <Box sx={{ py: 2, textAlign: 'center' }}>
                                 <Typography variant='body2' color='text.secondary' sx={{ whiteSpace: 'normal' }}>{ru.picker.noMatch}</Typography>
@@ -368,8 +386,8 @@ const AssignmentQuestionPicker = forwardRef<AssignmentQuestionPickerHandle, Pick
             <CardActions sx={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, px: 2, pb: 2 }}>
                 <Typography variant='caption' color='text.secondary' sx={{ whiteSpace: 'normal', flex: '1 1 240px' }}>{ru.picker.unsaved}</Typography>
                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                    <Button size='small' variant='outlined' onClick={() => { loadBank(); loadLinked(); }} sx={{ whiteSpace: 'normal' }}>{ru.picker.reload}</Button>
-                    {onClose && <Button size='small' onClick={onClose} sx={{ whiteSpace: 'normal' }}>{ru.picker.done}</Button>}
+                    {onClose && <Button size='small' onClick={onClose} sx={{ whiteSpace: 'normal' }}>{ru.picker.cancel}</Button>}
+                    {onClose && <Button size='small' variant='contained' onClick={() => { void saveOrder().then((ok) => { if (ok) onClose(); }); }} sx={{ whiteSpace: 'normal' }}>{ru.picker.done}</Button>}
                 </Box>
             </CardActions>
         </Box>

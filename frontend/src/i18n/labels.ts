@@ -196,6 +196,51 @@ export function displayFeedback(text: string): string {
     match = trimmed.match(/^Grader error \((\d+)\)$/);
     if (match) return `Ошибка автопроверки (${match[1]})`;
 
+    match = trimmed.match(/^● The table name should be '([^']*)', but your query uses '([^']*)'\.?$/);
+    if (match) return `● Имя таблицы должно быть «${match[1]}», а в ответе «${match[2]}».`;
+
+    match = trimmed.match(/^● The table name should be '([^']*)', but is '([^']*)'\.?$/);
+    if (match) return `● Имя таблицы должно быть «${match[1]}», а указано «${match[2]}».`;
+
+    match = trimmed.match(/^● Your CREATE statement is missing these column\(s\): (.+)\.?$/);
+    if (match) return `● В CREATE не хватает столбцов: ${match[1]}.`;
+
+    match = trimmed.match(/^● Your CREATE statement includes extra column\(s\): (.+)\.?$/);
+    if (match) return `● В CREATE есть лишние столбцы: ${match[1]}.`;
+
+    match = trimmed.match(/^● The type for column '([^']*)' should be '([^']*)', but you have '([^']*)'\.?$/);
+    if (match) return `● Тип столбца «${match[1]}» должен быть «${match[2]}», а указан «${match[3]}».`;
+
+    match = trimmed.match(/^● Column '([^']*)' should (have|not have) a NOT NULL constraint, but your statement (has|does not have) it\.?$/);
+    if (match) return `● Столбец «${match[1]}» ${match[2] === 'have' ? 'должен быть NOT NULL' : 'не должен быть NOT NULL'}, а в ответе ${match[3] === 'has' ? 'ограничение есть' : 'ограничения нет'}.`;
+
+    match = trimmed.match(/^● DEFAULT for column '([^']*)' does not match the reference or could not be verified\.?$/);
+    if (match) return `● Значение по умолчанию для столбца «${match[1]}» не совпадает с эталоном.`;
+
+    match = trimmed.match(/^DROP is graded only when it names a table or a view\.?$/);
+    if (match) return 'DROP проверяется только для таблицы или представления.';
+
+    match = trimmed.match(/^The statement should drop '([^']*)', but it drops '([^']*)'\.?$/);
+    if (match) return `Нужно удалить «${match[1]}», а удаляется «${match[2]}».`;
+
+    match = trimmed.match(/^DROP must not name a different schema\.?$/);
+    if (match) return 'DROP не должен указывать другую схему.';
+
+    match = trimmed.match(/^IF EXISTS or CASCADE does not match the reference\.?$/);
+    if (match) return 'IF EXISTS или CASCADE не совпадает с эталоном.';
+
+    match = trimmed.match(/^💡 Change the table name to '([^']*)'\.?$/);
+    if (match) return `💡 Измените имя таблицы на «${match[1]}».`;
+
+    match = trimmed.match(/^💡 Add the missing column\(s\): (.+)\.?$/);
+    if (match) return `💡 Добавьте столбцы: ${match[1]}.`;
+
+    match = trimmed.match(/^💡 Remove the extra column\(s\): (.+)\.?$/);
+    if (match) return `💡 Уберите лишние столбцы: ${match[1]}.`;
+
+    match = trimmed.match(/^No CREATE statement found\.?$/);
+    if (match) return 'Оператор CREATE не найден.';
+
     return text;
 }
 

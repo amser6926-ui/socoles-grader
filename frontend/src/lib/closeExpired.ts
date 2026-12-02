@@ -6,7 +6,7 @@ export async function closeExpiredTests(): Promise<void> {
     await query(`UPDATE submissions SET started_at = now()
         WHERE status = 'In Progress' AND started_at IS NULL
           AND owner_id = current_setting('app.current_instructor')::uuid
-          AND course_id = current_setting('app.current_course', true)::uuid`);
+          AND course_id IS NOT DISTINCT FROM NULLIF(current_setting('app.current_course', true), '')::uuid`);
     const { rows } = await query<{ id: string; attemptsAllowed: number }>(
         `SELECT s.id, COALESCE(a.attempts_allowed, 1) as "attemptsAllowed"
            FROM submissions s
@@ -14,7 +14,7 @@ export async function closeExpiredTests(): Promise<void> {
           WHERE s.status = 'In Progress'
             AND s.started_at IS NOT NULL
             AND s.owner_id = current_setting('app.current_instructor')::uuid
-            AND s.course_id = current_setting('app.current_course', true)::uuid
+            AND s.course_id IS NOT DISTINCT FROM NULLIF(current_setting('app.current_course', true), '')::uuid
             AND s.started_at + (GREATEST(COALESCE(a.time_limit_minutes, 10), 1) || ' minutes')::interval <= now()
           LIMIT 40`
     );

@@ -4,6 +4,7 @@ import type { Question, QuestionDetail, NewQuestionPayload } from '@/lib/types';
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 import { activeStudentIdentity } from '@/lib/rosterAccess';
 import { isKnownTopic, normalizeTopic } from '@/lib/questionTopics';
+import { cleanColumnSpec } from '@/lib/columnSpec';
 
 // Ensure schema exists on first access
 let initialized = false;
@@ -112,14 +113,15 @@ export async function POST(req: NextRequest) {
             : withInstructorContext(instructorId, fn);
         const body: NewQuestionPayload & { publish?: boolean; modelQueries?: string[]; id?: string; initSql?: string; useDefaultGrading?: boolean; gradingOptions?: unknown; topic?: string | null } = await req.json();
         const { title, difficulty, maxPoints, dataset, prompt, modelSql, hints, publish, modelQueries, initSql, useDefaultGrading, gradingOptions, topic } = body;
+        const columnSpec = cleanColumnSpec((body as { columnSpec?: unknown }).columnSpec);
         if (!title) return NextResponse.json({ error: 'Title required' }, { status: 400 });
         if (!isKnownTopic(topic)) return NextResponse.json({ error: 'invalid topic' }, { status: 400 });
         const status = publish ? 'Published' : 'Draft';
         const { rows } = await run(() => query<QuestionDetail>(
-            `INSERT INTO questions (title, difficulty, status, max_points, dataset, prompt, model_sql, hints, model_queries, init_sql, use_default_grading, grading_options, topic, owner_id)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,current_setting('app.current_instructor')::uuid)
+            `INSERT INTO questions (title, difficulty, status, max_points, dataset, prompt, model_sql, hints, model_queries, init_sql, use_default_grading, grading_options, topic, column_spec, owner_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,current_setting('app.current_instructor')::uuid)
              RETURNING id, title, difficulty, status, topic, 0 as attempts, max_points as "maxPoints", init_sql as "initSql"`,
-            [title, difficulty || 'Beginner', status, maxPoints || 0, dataset || 'Default', prompt || '', modelSql || '', hints || '', Array.isArray(modelQueries) ? modelQueries : [], initSql || '', useDefaultGrading !== false, gradingOptions ? JSON.stringify(gradingOptions) : null, normalizeTopic(topic)]
+            [title, difficulty || 'Beginner', status, maxPoints || 0, dataset || 'Default', prompt || '', modelSql || '', hints || '', Array.isArray(modelQueries) ? modelQueries : [], initSql || '', useDefaultGrading !== false, gradingOptions ? JSON.stringify(gradingOptions) : null, normalizeTopic(topic), columnSpec ? JSON.stringify(columnSpec) : null]
         ));
         return NextResponse.json(rows[0]);
     } catch (e) {
@@ -145,12 +147,14 @@ export async function PATCH(req: NextRequest) {
         if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
         if (!title) return NextResponse.json({ error: 'title required' }, { status: 400 });
         const hasTopic = !!body && Object.prototype.hasOwnProperty.call(body, 'topic');
+        const hasSpec = !!body && Object.prototype.hasOwnProperty.call(body, 'columnSpec');
+        const columnSpec = cleanColumnSpec((body as { columnSpec?: unknown }).columnSpec);
         if (hasTopic && !isKnownTopic(topic)) return NextResponse.json({ error: 'invalid topic' }, { status: 400 });
         const status = publish ? 'Published' : 'Draft';
-        const { rows } = await run(() => query<QuestionDetail>(`UPDATE questions SET title=$2, difficulty=$3, status=$4, max_points=$5, dataset=$6, prompt=$7, model_sql=$8, hints=$9, model_queries=$10, init_sql=$11, use_default_grading=$12, grading_options=$13, topic=CASE WHEN $15::boolean THEN $14 ELSE topic END, updated_at=now()
+        const { rows } = await run(() => query<QuestionDetail>(`UPDATE questions SET title=$2, difficulty=$3, status=$4, max_points=$5, dataset=$6, prompt=$7, model_sql=$8, hints=$9, model_queries=$10, init_sql=$11, use_default_grading=$12, grading_options=$13, topic=CASE WHEN $15::boolean THEN $14 ELSE topic END, column_spec=CASE WHEN $17::boolean THEN $16::jsonb ELSE column_spec END, updated_at=now()
                         WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid AND course_id = current_setting('app.current_course', true)::uuid RETURNING id, title, difficulty, status, topic,
                             (SELECT COUNT(DISTINCT qs.student)::int FROM question_submissions qs WHERE qs.question_id = $1 AND qs.owner_id = current_setting('app.current_instructor')::uuid AND qs.course_id = current_setting('app.current_course', true)::uuid AND qs.grade IS NOT NULL AND ((questions.max_points > 0 AND qs.grade >= questions.max_points * 0.999) OR qs.status='Auto-graded')) as attempts,
-                                                max_points as "maxPoints", init_sql as "initSql"`, [id, title, difficulty || 'Beginner', status, maxPoints || 0, dataset || 'Default', prompt || '', modelSql || '', hints || '', Array.isArray(modelQueries) ? modelQueries : [], initSql || '', useDefaultGrading !== false, gradingOptions ? JSON.stringify(gradingOptions) : null, normalizeTopic(topic), hasTopic]));
+                                                max_points as "maxPoints", init_sql as "initSql"`, [id, title, difficulty || 'Beginner', status, maxPoints || 0, dataset || 'Default', prompt || '', modelSql || '', hints || '', Array.isArray(modelQueries) ? modelQueries : [], initSql || '', useDefaultGrading !== false, gradingOptions ? JSON.stringify(gradingOptions) : null, normalizeTopic(topic), hasTopic, columnSpec ? JSON.stringify(columnSpec) : null, hasSpec]));
         if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
         return NextResponse.json(rows[0]);
     } catch (e) {

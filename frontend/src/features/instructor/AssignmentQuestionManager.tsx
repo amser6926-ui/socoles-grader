@@ -44,10 +44,7 @@ import Menu from '@mui/material/Menu';
 import PageCard from '@/components/PageCard';
 import TileCard from '@/components/TileCard';
 import TilesGrid from '@/components/TilesGrid';
-import HeaderActionButton from '@/components/HeaderActionButton';
 import HeaderActions from '@/components/HeaderActions';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import SaveIcon from '@mui/icons-material/Save';
 import DifficultyChip from '@/components/DifficultyChip';
 
 
@@ -277,19 +274,6 @@ export default function AssignmentQuestionManager() {
                     actions={[
                         { key: 'add', ariaLabel: ru.assignments.add, title: ru.assignments.add, icon: <AddIcon fontSize='small' />, onClick: startCreate },
                         { key: 'reload', ariaLabel: ru.assignments.reload, title: ru.assignments.reload, icon: <RefreshIcon fontSize='small' />, onClick: () => loadAssignments(), disabled: loading }
-                    ]}
-                />
-            )}
-            {view === 'editor' && !pickerMode && (
-                <HeaderActionButton onClick={() => { setView('list'); setEditingId(null); }} aria-label={ru.assignments.backList} title={ru.assignments.backList}>
-                    <ArrowBackIcon fontSize='small' />
-                </HeaderActionButton>
-            )}
-            {pickerMode && (
-                <HeaderActions
-                    actions={[
-                        { key: 'back', ariaLabel: ru.assignments.back, title: ru.assignments.back, icon: <ArrowBackIcon fontSize='small' />, onClick: () => setPickerMode(false) },
-                        { key: 'save', ariaLabel: ru.assignments.save, title: ru.assignments.save, icon: <SaveIcon fontSize='small' />, onClick: () => pickerRef.current?.save?.() }
                     ]}
                 />
             )}

@@ -31,17 +31,31 @@ export async function GET(req: NextRequest) {
         if (payload.role === 'student') {
             const identity = await run(() => activeStudentIdentity(payload));
             if (!identity) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-            if (scope === 'mine' || !identity.evaluator) studentParams = identity.keys.length ? identity.keys : ['__none__'];
+            if (scope === 'mine' || !identity.evaluator) {
+                const keys = new Set<string>();
+                for (const value of [...identity.keys, identity.canonical, identity.name, payload.name, payload.email, payload.personalNumber]) {
+                    const text = String(value || '').trim().toLowerCase();
+                    if (text) keys.add(text);
+                }
+                studentParams = keys.size ? [...keys] : ['__none__'];
+            }
         }
         const filterClause = studentParams
-            ? 'AND student = ANY($1::text[])'
+            ? 'AND lower(btrim(student)) = ANY($1::text[])'
             : '';
-        await run(() => closeExpiredTests());
+        await run(async () => {
+            await query('SAVEPOINT close_expired');
+            try {
+                await closeExpiredTests();
+            } catch {
+                await query('ROLLBACK TO SAVEPOINT close_expired');
+            }
+        });
         const { rows } = await run(() => query(
             `SELECT id, student, assignment_id as "assignmentId", date, grade::float8 as grade, status, started_at as "startedAt"
              FROM submissions
              WHERE owner_id = current_setting('app.current_instructor')::uuid
-               AND course_id = current_setting('app.current_course', true)::uuid
+               AND course_id IS NOT DISTINCT FROM NULLIF(current_setting('app.current_course', true), '')::uuid
                ${filterClause}
              ORDER BY created_at DESC
              LIMIT 1000`,

@@ -27,7 +27,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         const { rows } = await run(() => query(`SELECT q.id, q.title, q.difficulty, q.status, q.topic,
                 (SELECT COUNT(DISTINCT qs.student)::int FROM question_submissions qs WHERE qs.question_id = q.id AND qs.owner_id = current_setting('app.current_instructor')::uuid AND qs.grade IS NOT NULL AND ((q.max_points > 0 AND qs.grade >= q.max_points * 0.999) OR qs.status='Auto-graded')) AS attempts,
                 q.max_points as "maxPoints", q.dataset, q.prompt, q.model_sql as "modelSql", q.hints, q.model_queries as "modelQueries", q.init_sql as "initSql",
-                q.use_default_grading as "useDefaultGrading", q.grading_options as "gradingOptions"
+                q.use_default_grading as "useDefaultGrading", q.grading_options as "gradingOptions", q.column_spec as "columnSpec"
             FROM questions q WHERE q.id=$1 AND q.owner_id = current_setting('app.current_instructor')::uuid LIMIT 1`, [id]));
         if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
         if (payload.role === 'student') {

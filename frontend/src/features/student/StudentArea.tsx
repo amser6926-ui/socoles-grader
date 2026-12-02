@@ -87,17 +87,17 @@ function StatCard({ icon: Icon, label, value, postfix, tone }: { icon: ElementTy
     );
 }
 
+type StartMode = 'start' | 'continue' | 'retry' | 'view';
+
 function AssignmentsGrid({
     openEditor,
     assignments,
-    submittedTitles,
-    inProgressTitles,
+    startMode,
     highlightOverdueBorder,
 }: {
     openEditor: (seedSql?: string, assignmentId?: string) => void;
     assignments: AssignmentApi[];
-    submittedTitles: Set<string>;
-    inProgressTitles?: Set<string>;
+    startMode: (id: string) => StartMode;
     highlightOverdueBorder?: boolean;
 }) {
     return (
@@ -106,7 +106,8 @@ function AssignmentsGrid({
                 <Box key={a.id}>
                     {(() => {
                         const dueMs = parseDueMs(a.due);
-                        const overdue = !submittedTitles.has(a.title) && !Number.isNaN(dueMs) && dueMs < Date.now();
+                        const mode = startMode(a.id);
+                        const overdue = mode === 'start' && !Number.isNaN(dueMs) && dueMs < Date.now();
                         return (
                             <Card sx={{
                                 border: highlightOverdueBorder && overdue ? '1px solid' : undefined,
@@ -126,10 +127,12 @@ function AssignmentsGrid({
                                 </CardContent>
                                 <CardActions sx={{ justifyContent: 'space-between' }}>
                                     <Typography variant="body2"><b>{a.points}</b> {m.student.pts}</Typography>
-                                    {submittedTitles.has(a.title) ? (
+                                    {mode === 'view' ? (
                                         <Button size="small" variant="outlined" startIcon={<VisibilityIcon />} onClick={() => openEditor(undefined, a.id)}>{m.student.view}</Button>
-                                    ) : inProgressTitles?.has(a.title) ? (
+                                    ) : mode === 'continue' ? (
                                         <Button size="small" variant="contained" onClick={() => openEditor(undefined, a.id)}>{m.student.continue}</Button>
+                                    ) : mode === 'retry' ? (
+                                        <Button size="small" variant="outlined" onClick={() => openEditor(undefined, a.id)}>{m.student.again}</Button>
                                     ) : (
                                         <Button size="small" variant="contained" onClick={() => openEditor(`-- ${a.title}\nSELECT * FROM Book;`, a.id)}>{m.student.start}</Button>
                                     )}
@@ -215,32 +218,19 @@ export default function StudentArea({ active }: { active: string }) {
         return () => clearInterval(id);
     }, [user?.token, loadData]);
 
-    // A finished submission stays in history. The assignment stays open while attempts remain.
-    const titleById = useMemo(() => new Map(assignments.map(a => [a.id, a.title])), [assignments]);
-    const closedIds = useMemo(() => {
-        const set = new Set<string>();
-        assignments.forEach((a) => {
-            const mine = (submissions || []).filter((s) => s.assignmentId === a.id);
-            const open = canStartAssignmentAttempt(a.attemptsAllowed ?? 3, finishedAttemptCount(mine), mine.some((s) => s.status === 'In Progress'));
-            if (!open && finishedAttemptCount(mine) > 0) set.add(a.id);
-        });
-        return set;
+    // A finished submission stays in history and counts as completed even when another attempt is still allowed.
+    const attemptState = useCallback((assignmentId: string) => {
+        const assignment = assignments.find((item) => item.id === assignmentId);
+        const mine = (submissions || []).filter((s) => s.assignmentId === assignmentId);
+        const finished = finishedAttemptCount(mine);
+        const hasInProgress = mine.some((s) => s.status === 'In Progress');
+        const canRetry = canStartAssignmentAttempt(assignment?.attemptsAllowed ?? 3, finished, false);
+        const mode: StartMode = hasInProgress ? 'continue' : finished > 0 && canRetry ? 'retry' : finished > 0 ? 'view' : 'start';
+        return { finished, hasInProgress, canRetry, mode };
     }, [assignments, submissions]);
-    const submittedTitles = useMemo(() => {
-        const set = new Set<string>();
-        assignments.forEach((a) => { if (closedIds.has(a.id)) set.add(a.title); });
-        return set;
-    }, [assignments, closedIds]);
 
     // Categorize assignments for dashboard
     const categorized = useMemo(() => {
-        const byTitle = new Map<string, SubmissionApi[]>();
-        (submissions || []).forEach(s => {
-            const t = titleById.get(s.assignmentId);
-            if (!t) return;
-            if (!byTitle.has(t)) byTitle.set(t, []);
-            byTitle.get(t)!.push(s);
-        });
         const now = Date.now();
         function dueTime(d: string) { const t = parseDueMs(d); return Number.isNaN(t) ? Infinity : t; }
         const finishedTitles = new Set<string>();
@@ -248,12 +238,10 @@ export default function StudentArea({ active }: { active: string }) {
         const overdueTitles = new Set<string>();
 
         assignments.forEach(a => {
-            const subs = (submissions || []).filter(s => s.assignmentId === a.id);
-            const hasFinished = closedIds.has(a.id);
-            const hasInProgress = subs.some(s => s.status === 'In Progress');
-            const isOverdue = dueTime(a.due) < now && !hasFinished && !canStartAssignmentAttempt(a.attemptsAllowed ?? 3, finishedAttemptCount(subs), hasInProgress);
-            if (hasFinished) finishedTitles.add(a.title);
-            else if (hasInProgress) inProgressTitles.add(a.title);
+            const state = attemptState(a.id);
+            const isOverdue = dueTime(a.due) < now && state.finished === 0 && !state.hasInProgress;
+            if (state.finished > 0) finishedTitles.add(a.title);
+            else if (state.hasInProgress) inProgressTitles.add(a.title);
             if (isOverdue) overdueTitles.add(a.title);
         });
 
@@ -263,7 +251,7 @@ export default function StudentArea({ active }: { active: string }) {
         const pending = assignments.filter(a => !finishedTitles.has(a.title) && !inProgressTitles.has(a.title) && !overdueTitles.has(a.title));
 
         return { finished, inProgress, overdue, pending, finishedTitles, inProgressTitles };
-    }, [assignments, submissions, closedIds]);
+    }, [assignments, attemptState]);
 
     // Track which assignments are fully attempted (each question has at least one submission by student)
     const fullyAttempted = useMemo(() => {
@@ -407,8 +395,6 @@ export default function StudentArea({ active }: { active: string }) {
                 <PageCard
                     headerTitle={m.student.dashboard}
                     headerProps={{ height: 56 }}
-                    headerActions={<HeaderActions actions={[{ key: 'refresh-dash', label: m.common.refresh, ariaLabel: m.student.refresh, icon: <RefreshIcon fontSize='small' />, onClick: () => { void loadData('manual'); } }]} />}
-                    headerActionsVariant='plain'
                 >
                     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: 'repeat(3,1fr)', xs: '1fr' } }}>
                         <StatCard icon={AssignmentTurnedInIcon} label={m.student.totalAssignments} value={assignments.length} tone="secondary" />
@@ -420,7 +406,7 @@ export default function StudentArea({ active }: { active: string }) {
                         <Card sx={{ mt: 2, borderColor: 'error.main' }}>
                             <CardHeader title={<Typography variant="subtitle1" sx={{ color: 'error.main' }}>{m.student.overdue}</Typography>} subheader={<Typography variant="caption" color="text.secondary">{m.student.overdueHelp}</Typography>} />
                             <CardContent>
-                                <AssignmentsGrid openEditor={(seed, aId) => openFromDashboard(aId, seed)} assignments={categorized.overdue} submittedTitles={categorized.finishedTitles} inProgressTitles={categorized.inProgressTitles} />
+                                <AssignmentsGrid openEditor={(seed, aId) => openFromDashboard(aId, seed)} assignments={categorized.overdue} startMode={(id) => attemptState(id).mode} />
                             </CardContent>
                         </Card>
                     )}
@@ -429,7 +415,7 @@ export default function StudentArea({ active }: { active: string }) {
                         <Card sx={{ mt: 2 }}>
                             <CardHeader title={<Typography variant="subtitle1">{m.student.inProgress}</Typography>} subheader={<Typography variant="caption" color="text.secondary">{m.student.inProgressHelp}</Typography>} />
                             <CardContent>
-                                <AssignmentsGrid openEditor={(seed, aId) => openFromDashboard(aId, seed)} assignments={categorized.inProgress} submittedTitles={categorized.finishedTitles} inProgressTitles={categorized.inProgressTitles} />
+                                <AssignmentsGrid openEditor={(seed, aId) => openFromDashboard(aId, seed)} assignments={categorized.inProgress} startMode={(id) => attemptState(id).mode} />
                             </CardContent>
                         </Card>
                     )}
@@ -438,7 +424,7 @@ export default function StudentArea({ active }: { active: string }) {
                         <Card sx={{ mt: 2 }}>
                             <CardHeader title={<Typography variant="subtitle1">{m.student.pending}</Typography>} subheader={<Typography variant="caption" color="text.secondary">{m.student.pendingHelp}</Typography>} />
                             <CardContent>
-                                <AssignmentsGrid openEditor={(seed, aId) => openFromDashboard(aId, seed)} assignments={categorized.pending} submittedTitles={categorized.finishedTitles} inProgressTitles={categorized.inProgressTitles} />
+                                <AssignmentsGrid openEditor={(seed, aId) => openFromDashboard(aId, seed)} assignments={categorized.pending} startMode={(id) => attemptState(id).mode} />
                             </CardContent>
                         </Card>
                     )}
@@ -447,7 +433,7 @@ export default function StudentArea({ active }: { active: string }) {
                         <Card sx={{ mt: 2 }}>
                             <CardHeader title={<Typography variant="subtitle1">{m.student.finishedCard}</Typography>} subheader={<Typography variant="caption" color="text.secondary">{m.student.finishedHelp}</Typography>} />
                             <CardContent>
-                                <AssignmentsGrid openEditor={(seed, aId) => openFromDashboard(aId, seed)} assignments={categorized.finished} submittedTitles={categorized.finishedTitles} inProgressTitles={categorized.inProgressTitles} />
+                                <AssignmentsGrid openEditor={(seed, aId) => openFromDashboard(aId, seed)} assignments={categorized.finished} startMode={(id) => attemptState(id).mode} />
                             </CardContent>
                         </Card>
                     )}
@@ -482,7 +468,7 @@ export default function StudentArea({ active }: { active: string }) {
                             />
                         )
                     ) : (
-                        <AssignmentsGrid openEditor={(seed, aId) => { if (aId) { openAssignment(aId); } else { setSql(seed || sql); setEditorOpen(true); } }} assignments={assignments} submittedTitles={submittedTitles} inProgressTitles={categorized.inProgressTitles} highlightOverdueBorder />
+                        <AssignmentsGrid openEditor={(seed, aId) => { if (aId) { openAssignment(aId); } else { setSql(seed || sql); setEditorOpen(true); } }} assignments={assignments} startMode={(id) => attemptState(id).mode} highlightOverdueBorder />
                     )}
                 </PageCard>
             )}
