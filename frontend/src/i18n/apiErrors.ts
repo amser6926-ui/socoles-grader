@@ -29,6 +29,8 @@ const API_ERRORS: Record<string, string> = {
     'attempts exhausted': 'Попытки закончились',
     'invalid topic': 'Неизвестная тема',
     'personal number required': 'Нужен личный номер',
+    'photo required': 'Нужно фото JPEG, PNG или WebP',
+    'photo too large': 'Файл больше 500 КБ',
     'student removed': 'Курсант удалён',
     'credentials not provisioned': 'Учётная запись ещё не настроена',
     'account already exists': 'Такая учётная запись уже есть',

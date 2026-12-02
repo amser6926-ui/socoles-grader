@@ -16,15 +16,16 @@ export async function GET(req: NextRequest) {
         const run = <T>(fn: () => Promise<T>) => courseId
             ? withCourseContext(instructorId, courseId, fn)
             : withInstructorContext(instructorId, fn);
-        const { rows } = await run(() => query<{ photo: Buffer | null; photoType: string | null }>(
+        const { rows } = await run(() => query<{ photo: Buffer | string | null; photoType: string | null }>(
             `SELECT photo, photo_type as "photoType" FROM roster
               WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid
               LIMIT 1`,
             [payload.sub]
         ));
         const photo = rows[0]?.photo;
-        if (!photo || !photo.length) return NextResponse.json({ error: 'not found' }, { status: 404 });
-        const body = new Uint8Array(photo);
+        const bytes = Buffer.isBuffer(photo) ? photo : (typeof photo === 'string' && photo.startsWith('\\x') ? Buffer.from(photo.slice(2), 'hex') : null);
+        if (!bytes?.length) return NextResponse.json({ error: 'not found' }, { status: 404 });
+        const body = new Uint8Array(bytes);
         return new NextResponse(body, {
             headers: {
                 'Content-Type': rows[0].photoType || 'image/jpeg',

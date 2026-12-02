@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { Box, Button, Chip, Snackbar, Alert, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Stack, IconButton, Tooltip, Typography, Switch, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
+import { Avatar, Box, Button, Chip, Snackbar, Alert, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Stack, IconButton, Tooltip, Typography, Switch, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
@@ -31,7 +31,11 @@ export default function ClassRoster() {
     const [editRow, setEditRow] = useState<RosterEntry | null>(null);
     // hidden file input ref for import CSV
     const inputRef = useRef<HTMLInputElement | null>(null);
-    const photoRef = useRef<HTMLInputElement | null>(null);
+    const [newPreview, setNewPreview] = useState('');
+    const [newPhoto, setNewPhoto] = useState<{ image: string; contentType: string } | null>(null);
+    const [editPreview, setEditPreview] = useState('');
+    const [editPhoto, setEditPhoto] = useState<{ image: string; contentType: string } | null>(null);
+    const [editRemovePhoto, setEditRemovePhoto] = useState(false);
     const [search, setSearch] = useState('');
     const [showRemoved, setShowRemoved] = useState(false);
     type RosterSortKey = 'groupNumber' | 'lastName' | 'firstName' | 'patronymic' | 'personalNumber' | 'status';
@@ -102,6 +106,23 @@ export default function ClassRoster() {
     // Initial load
     useEffect(() => { load(); }, []);
 
+    useEffect(() => {
+        if (!editRow?.id || editPhoto || editRemovePhoto) return;
+        let cancelled = false;
+        let objectUrl = '';
+        (async () => {
+            try {
+                const res = await authFetch(`/api/roster/photo?id=${encodeURIComponent(editRow.id)}`);
+                if (!res.ok) { if (!cancelled) setEditPreview(''); return; }
+                const blob = await res.blob();
+                if (!blob.size || cancelled) return;
+                objectUrl = URL.createObjectURL(blob);
+                setEditPreview(objectUrl);
+            } catch { if (!cancelled) setEditPreview(''); }
+        })();
+        return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+    }, [editRow?.id, editPhoto, editRemovePhoto, authFetch]);
+
     // Polling & focus/visibility-based refresh
     const pollRef = useRef<number | null>(null);
     const stopPolling = () => { if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; } };
@@ -135,7 +156,16 @@ export default function ClassRoster() {
             const res = await authFetch('/api/roster', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lastName: lastName.trim(), firstName: firstName.trim(), patronymic: patronymic.trim(), personalNumber: personalNumber.trim(), groupNumber: groupNumber.trim() }) });
             const data = await res.json();
             if (!res.ok) throw new Error(data?.error || 'Failed');
+            const created = Array.isArray(data) ? data[0] : null;
+            if (newPhoto && created?.id) {
+                const photoRes = await authFetch('/api/roster/photo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: created.id, image: newPhoto.image, contentType: newPhoto.contentType }) });
+                if (!photoRes.ok) {
+                    const photoError = await photoRes.json().catch(() => ({}));
+                    throw new Error(photoError?.error || 'photo required');
+                }
+            }
             setLastName(''); setFirstName(''); setPatronymic(''); setPersonalNumber(''); setGroupNumber('');
+            setNewPreview(''); setNewPhoto(null);
             setNote(ru.roster.added);
             await load();
         } catch (e: any) { setErr(uiError(e, ru.errors.addRoster)); } finally { setBusy(false); }
@@ -171,25 +201,17 @@ export default function ClassRoster() {
         }
     }
 
-    async function onPhotos(evt: React.ChangeEvent<HTMLInputElement>) {
-        const files = evt.target.files;
-        if (!files?.length) return;
-        setBusy(true);
-        setErr('');
-        try {
-            const body = new FormData();
-            Array.from(files).forEach((file) => body.append('files', file));
-            const res = await authFetch('/api/roster/photos', { method: 'POST', body });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data?.error || 'Failed');
-            setNote(ru.roster.photosSaved(Array.isArray(data?.saved) ? data.saved.length : 0));
-            if (Array.isArray(data?.missed) && data.missed.length) setErr(ru.roster.photosMissed(data.missed.length));
-        } catch (err: unknown) {
-            setErr(uiError(err, ru.roster.importFailed));
-        } finally {
-            setBusy(false);
-            evt.target.value = '';
-        }
+    function readCadetPhoto(file: File, apply: (photo: { image: string; contentType: string }, preview: string) => void) {
+        const contentType = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) { setErr(ru.roster.photoType); return; }
+        if (file.size > 500_000) { setErr(ru.roster.photoTooBig); return; }
+        const reader = new FileReader();
+        reader.onload = () => {
+            const preview = String(reader.result || '');
+            apply({ image: preview.replace(/^data:[^;]+;base64,/, ''), contentType }, preview);
+            setErr('');
+        };
+        reader.readAsDataURL(file);
     }
 
     async function exportLinks() {
@@ -225,7 +247,21 @@ export default function ClassRoster() {
             const res = await authFetch('/api/roster', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editRow.id, lastName: editRow.lastName, firstName: editRow.firstName, patronymic: editRow.patronymic, personalNumber: editRow.personalNumber, groupNumber: editRow.groupNumber }) });
             const data = await res.json();
             if (!res.ok) throw new Error(data?.error || 'Failed');
+            if (editRemovePhoto) {
+                const cleared = await authFetch(`/api/roster/photo?id=${encodeURIComponent(editRow.id)}`, { method: 'DELETE' });
+                if (!cleared.ok && cleared.status !== 404) {
+                    const photoError = await cleared.json().catch(() => ({}));
+                    throw new Error(photoError?.error || 'photo required');
+                }
+            } else if (editPhoto) {
+                const photoRes = await authFetch('/api/roster/photo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editRow.id, image: editPhoto.image, contentType: editPhoto.contentType }) });
+                if (!photoRes.ok) {
+                    const photoError = await photoRes.json().catch(() => ({}));
+                    throw new Error(photoError?.error || 'photo required');
+                }
+            }
             setEditRow(null);
+            setEditPreview(''); setEditPhoto(null); setEditRemovePhoto(false);
             setNote(ru.common.save);
             await load();
         } catch (e: unknown) {
@@ -422,12 +458,6 @@ export default function ClassRoster() {
                         ariaLabel: ru.roster.fileHelp,
                         icon: <UploadFileIcon fontSize='small' />,
                         onClick: () => { inputRef.current?.click(); },
-                    }, {
-                        key: 'photos',
-                        label: ru.roster.photos,
-                        ariaLabel: ru.roster.photosHelp,
-                        icon: <UploadFileIcon fontSize='small' />,
-                        onClick: () => { photoRef.current?.click(); },
                     }] : []),
                     ...(isInstructor ? [{
                         key: 'links',
@@ -456,7 +486,6 @@ export default function ClassRoster() {
                 ]}
             />
             {(isInstructor || isTA) && <input ref={inputRef} hidden accept='.txt,text/plain' type='file' onChange={onTxt} />}
-            {(isInstructor || isTA) && <input ref={photoRef} hidden accept='image/jpeg,image/png,image/webp' type='file' multiple onChange={onPhotos} />}
         </>
     );
 
@@ -466,7 +495,17 @@ export default function ClassRoster() {
                 {(isInstructor || isTA) && (
                     <Box sx={{ mb: 2 }}>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{ru.roster.fileHelp}</Typography>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{ru.roster.photosHelp}</Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
+                        <Avatar src={newPreview || undefined} alt={ru.roster.photo} sx={{ width: 64, height: 64, bgcolor: 'secondary.main' }} />
+                        <Box>
+                            <Typography variant="body2">{ru.roster.photoFor([lastName, firstName, patronymic].map((part) => part.trim()).filter(Boolean).join(' '))}</Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{ru.roster.photoHint}</Typography>
+                            <Button size="small" component="label" sx={{ mt: .5, mr: 1 }}>{newPreview ? ru.roster.photoReplace : ru.roster.photoAdd}
+                                <input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) readCadetPhoto(file, (photo, preview) => { setNewPhoto(photo); setNewPreview(preview); }); }} />
+                            </Button>
+                            {newPreview && <Button size="small" color="inherit" onClick={() => { setNewPhoto(null); setNewPreview(''); }}>{ru.roster.photoRemove}</Button>}
+                        </Box>
+                    </Box>
                     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-end' }} sx={{ flexWrap: 'wrap' }}>
                         <TextField size="small" label={ru.roster.lastName} value={lastName} onChange={(e) => setLastName(e.target.value)} />
                         <TextField size="small" label={ru.roster.firstName} value={firstName} onChange={(e) => setFirstName(e.target.value)} />
@@ -598,7 +637,7 @@ export default function ClassRoster() {
                                             {isInstructor && r.status !== 'Removed' && (
                                                 <Tooltip title={ru.roster.editStudent}>
                                                     <span>
-                                                        <IconButton size="small" onClick={() => setEditRow({ ...r })} disabled={busy}><EditIcon fontSize="small" /></IconButton>
+                                                        <IconButton size="small" onClick={() => { setEditPhoto(null); setEditRemovePhoto(false); setEditPreview(''); setEditRow({ ...r }); }} disabled={busy}><EditIcon fontSize="small" /></IconButton>
                                                     </span>
                                                 </Tooltip>
                                             )}
@@ -645,9 +684,20 @@ export default function ClassRoster() {
                     </TableBody>
                 </Table>
             </Box>
-            <Dialog open={!!editRow} onClose={() => setEditRow(null)} fullWidth maxWidth="sm">
+            <Dialog open={!!editRow} onClose={() => { setEditRow(null); setEditPhoto(null); setEditRemovePhoto(false); setEditPreview(''); }} fullWidth maxWidth="sm">
                 <DialogTitle>{ru.roster.editStudent}</DialogTitle>
                 <DialogContent sx={{ display: 'grid', gap: 1.5, pt: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Avatar src={!editRemovePhoto ? (editPreview || undefined) : undefined} alt={ru.roster.photo} sx={{ width: 72, height: 72, bgcolor: 'secondary.main' }} />
+                        <Box>
+                            <Typography variant="body2">{ru.roster.photoFor([editRow?.lastName, editRow?.firstName, editRow?.patronymic].map((part) => (part || '').trim()).filter(Boolean).join(' ') || editRow?.name || '')}</Typography>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{ru.roster.photoHint}</Typography>
+                            <Button size="small" component="label" sx={{ mt: .5, mr: 1 }}>{editPreview && !editRemovePhoto ? ru.roster.photoReplace : ru.roster.photoAdd}
+                                <input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) readCadetPhoto(file, (photo, preview) => { setEditPhoto(photo); setEditPreview(preview); setEditRemovePhoto(false); }); }} />
+                            </Button>
+                            {(editPreview && !editRemovePhoto) && <Button size="small" color="inherit" onClick={() => { setEditPhoto(null); setEditPreview(''); setEditRemovePhoto(true); }}>{ru.roster.photoRemove}</Button>}
+                        </Box>
+                    </Box>
                     <TextField label={ru.roster.lastName} value={editRow?.lastName || ''} onChange={(e) => setEditRow(row => row ? { ...row, lastName: e.target.value } : row)} size="small" />
                     <TextField label={ru.roster.firstName} value={editRow?.firstName || ''} onChange={(e) => setEditRow(row => row ? { ...row, firstName: e.target.value } : row)} size="small" />
                     <TextField label={ru.roster.patronymic} value={editRow?.patronymic || ''} onChange={(e) => setEditRow(row => row ? { ...row, patronymic: e.target.value } : row)} size="small" />
@@ -655,7 +705,7 @@ export default function ClassRoster() {
                     <TextField label={ru.roster.group} value={editRow?.groupNumber || ''} onChange={(e) => setEditRow(row => row ? { ...row, groupNumber: e.target.value } : row)} size="small" />
                 </DialogContent>
                 <DialogActions>
-                    <Button onClick={() => setEditRow(null)}>{ru.common.cancel}</Button>
+                    <Button onClick={() => { setEditRow(null); setEditPhoto(null); setEditRemovePhoto(false); setEditPreview(''); }}>{ru.common.cancel}</Button>
                     <Button variant="contained" onClick={() => { void saveEdit(); }} disabled={busy}>{ru.common.save}</Button>
                 </DialogActions>
             </Dialog>
