@@ -99,8 +99,8 @@ docker compose build
 if ($LASTEXITCODE -ne 0) {
     Stop-Update 'Сборка образов не удалась.'
 }
-Write-Host 'Запуск контейнеров.'
-docker compose up -d
+Write-Host 'Запуск контейнеров. Тома с данными не удаляются.'
+docker compose up -d --force-recreate
 if ($LASTEXITCODE -ne 0) {
     Stop-Update 'Запуск контейнеров не удался.'
 }

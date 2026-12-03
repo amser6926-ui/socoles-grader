@@ -71,16 +71,27 @@ export async function POST(req: NextRequest) {
         const raw = String(body?.image || '').replace(/^data:[^;]+;base64,/, '').trim();
         if (!id || !raw || !contentType || !TYPES.has(contentType)) return NextResponse.json({ error: 'photo required' }, { status: 400 });
         const bytes = Buffer.from(raw, 'base64');
-        if (!bytes.length || bytes.length > 500_000) return NextResponse.json({ error: 'photo too large' }, { status: 400 });
-        const { rows } = await runAs(ctx, () => query<{ id: string }>(
-            `UPDATE roster SET photo=decode($2, 'base64'), photo_type=$3
-              WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid
-                AND course_id = current_setting('app.current_course', true)::uuid
-              RETURNING id`,
-            [id, raw, contentType]
-        ));
-        if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-        return NextResponse.json({ id: rows[0].id });
+        if (!bytes.length || bytes.length > 2_500_000) return NextResponse.json({ error: 'photo too large' }, { status: 400 });
+        const saved = await runAs(ctx, async () => {
+            const found = await query<{ courseId: string | null }>(
+                `SELECT course_id::text as "courseId" FROM roster
+                  WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid
+                  LIMIT 1`,
+                [id]
+            );
+            const courseId = found.rows[0]?.courseId;
+            if (!found.rows.length) return null;
+            if (courseId) await query(`SELECT set_config('app.current_course', $1, true)`, [courseId]);
+            const updated = await query<{ id: string }>(
+                `UPDATE roster SET photo=decode($2, 'base64'), photo_type=$3
+                  WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid
+                  RETURNING id`,
+                [id, raw, contentType]
+            );
+            return updated.rows[0] || null;
+        });
+        if (!saved) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+        return NextResponse.json({ id: saved.id });
     } catch (e: unknown) {
         return NextResponse.json({ error: e instanceof Error ? e.message : 'failed' }, { status: 500 });
     }
@@ -96,13 +107,20 @@ export async function DELETE(req: NextRequest) {
         if (!ctx) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
         const id = new URL(req.url).searchParams.get('id');
         if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
-        const { rows } = await runAs(ctx, () => query<{ id: string }>(
-            `UPDATE roster SET photo=NULL, photo_type=NULL
-              WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid
-                AND course_id = current_setting('app.current_course', true)::uuid
-              RETURNING id`,
-            [id]
-        ));
+        const { rows } = await runAs(ctx, async () => {
+            const found = await query<{ courseId: string | null }>(
+                `SELECT course_id::text as "courseId" FROM roster
+                  WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid LIMIT 1`,
+                [id]
+            );
+            if (found.rows[0]?.courseId) await query(`SELECT set_config('app.current_course', $1, true)`, [found.rows[0].courseId]);
+            return query<{ id: string }>(
+                `UPDATE roster SET photo=NULL, photo_type=NULL
+                  WHERE id=$1 AND owner_id = current_setting('app.current_instructor')::uuid
+                  RETURNING id`,
+                [id]
+            );
+        });
         if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
         return NextResponse.json({ id: rows[0].id });
     } catch (e: unknown) {

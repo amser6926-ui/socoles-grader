@@ -476,8 +476,6 @@ export default function StudentArea({ active }: { active: string }) {
                 <PageCard
                     headerTitle={m.student.submissions}
                     headerProps={{ height: 56 }}
-                    headerActions={<HeaderActions actions={[{ key: 'refresh-subs', label: m.common.refresh, ariaLabel: m.student.refreshSubmissions, icon: <RefreshIcon fontSize='small' />, onClick: () => { void loadData('manual'); } }]} />}
-                    headerActionsVariant='plain'
                 >
                     {playerAssignmentId && reviewMode ? (
                         <StudentSubmissionReview

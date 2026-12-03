@@ -45,6 +45,7 @@ type Settings = {
     latePenalty: number;     // % per day
     passThreshold: number;   // % overall
     gradingDefaults: GradingOptionsType;
+    gradeScale: { '2': string; '3': string; '4': string; '5': string };
 };
 
 type Course = {
@@ -61,7 +62,19 @@ const DEFAULTS: Settings = {
     latePenalty: 10,
     passThreshold: 0.60,
     gradingDefaults: { ...DEFAULT_GRADING_OPTIONS },
+    gradeScale: { '2': '', '3': '', '4': '', '5': '' },
 };
+
+function scaleFromApi(value: unknown): Settings['gradeScale'] {
+    const empty = { '2': '', '3': '', '4': '', '5': '' };
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return empty;
+    const source = value as Record<string, unknown>;
+    for (const mark of ['2', '3', '4', '5'] as const) {
+        const raw = source[mark];
+        empty[mark] = raw == null || raw === '' ? '' : String(raw);
+    }
+    return empty;
+}
 
 export default function InstructorSettings() {
     const { user, setUser, authFetch } = useAuth();
@@ -87,6 +100,7 @@ export default function InstructorSettings() {
                         latePenalty: data.late_penalty ?? DEFAULTS.latePenalty,
                         passThreshold: data.pass_threshold ?? DEFAULTS.passThreshold,
                         gradingDefaults: data.grading_defaults || { ...DEFAULT_GRADING_OPTIONS },
+                        gradeScale: scaleFromApi(data.grade_scale),
                     });
                 }
             } catch {
@@ -169,6 +183,7 @@ export default function InstructorSettings() {
                         latePenalty: data.late_penalty ?? DEFAULTS.latePenalty,
                         passThreshold: data.pass_threshold ?? DEFAULTS.passThreshold,
                         gradingDefaults: data.grading_defaults || { ...DEFAULT_GRADING_OPTIONS },
+                        gradeScale: scaleFromApi(data.grade_scale),
                     });
                 }
             } else {
@@ -345,6 +360,28 @@ export default function InstructorSettings() {
                             </Card>
                         </Grid>
 
+                        <Grid size={12}>
+                            <Card>
+                                <CardHeader title={ru.settings.finalGrade} subheader={ru.settings.finalGradeHelp} titleTypographyProps={{ sx: { whiteSpace: 'normal' } }} subheaderTypographyProps={{ sx: { whiteSpace: 'normal' } }} />
+                                <CardContent>
+                                    <Grid container spacing={2}>
+                                        {(['2', '3', '4', '5'] as const).map((mark) => (
+                                            <Grid key={mark} size={{ xs: 6, md: 3 }}>
+                                                <TextField
+                                                    label={ru.settings.coeff(mark)}
+                                                    value={s.gradeScale[mark]}
+                                                    onChange={(e) => setS({ ...s, gradeScale: { ...s.gradeScale, [mark]: e.target.value } })}
+                                                    variant="outlined"
+                                                    size="small"
+                                                    fullWidth
+                                                    placeholder="—"
+                                                />
+                                            </Grid>
+                                        ))}
+                                    </Grid>
+                                </CardContent>
+                            </Card>
+                        </Grid>
                         {/* Course Settings */}
                         <Grid size={{ xs: 12, md: 6 }}>
                             <Card>

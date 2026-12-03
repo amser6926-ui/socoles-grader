@@ -60,6 +60,9 @@ test('known grader feedback is translated without eating SQL', () => {
     assert.equal(displayFeedback('student wrote: keep this comment'), 'student wrote: keep this comment');
     assert.match(displayFeedback('Autograder unavailable or timed out.'), /Автопроверка/);
     assert.match(displayFeedback('"The query is not parseable. Therefore, the semantics could not be verified."'), /семантику/);
+    assert.match(displayFeedback('🟢 Correct.'), /Верно/);
+    assert.match(displayFeedback('5️⃣ Additional Information:'), /Дополнительно/);
+    assert.match(displayFeedback('● Syntax Analysis: The query is not parseable.'), /Синтаксис/);
 });
 
 test('dates and numbers use the Russian locale', () => {

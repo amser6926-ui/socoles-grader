@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
                ${filterClause}
              ORDER BY created_at DESC
              LIMIT 1000`,
-            studentParams
+            studentParams ? [studentParams] : undefined
         ));
         //console.log("Returned rows:", rows);
         return NextResponse.json(rows);

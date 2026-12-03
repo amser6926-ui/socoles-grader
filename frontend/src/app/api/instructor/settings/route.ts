@@ -2,6 +2,20 @@ import { NextRequest, NextResponse } from 'next/server';
 import { initSchema, query, withInstructorContext } from '@/lib/db';
 import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 
+/** Empty coefficients stay unset. They are not applied to scores. */
+function sanitizeGradeScale(value: unknown): Record<string, number> | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const source = value as Record<string, unknown>;
+    const scale: Record<string, number> = {};
+    for (const mark of ['2', '3', '4', '5']) {
+        const raw = source[mark];
+        if (raw === '' || raw == null) continue;
+        const n = Number(raw);
+        if (Number.isFinite(n)) scale[mark] = n;
+    }
+    return Object.keys(scale).length ? scale : null;
+}
+
 // GET: fetch instructor settings
 export async function GET(req: NextRequest) {
     const token = parseAuthHeader(req.headers.get('authorization') || undefined);
@@ -13,7 +27,7 @@ export async function GET(req: NextRequest) {
     await initSchema();
     const settings = await withInstructorContext(instructorId, async () => {
         const { rows: sRows } = await query<any>(
-            `SELECT course_name, enrollment_code, attempts, late_penalty, pass_threshold, grading_defaults, default_course_id
+            `SELECT course_name, enrollment_code, attempts, late_penalty, pass_threshold, grading_defaults, grade_scale, default_course_id
              FROM instructor_settings WHERE instructor_id=$1 LIMIT 1`,
             [instructorId]
         );
@@ -29,7 +43,7 @@ export async function GET(req: NextRequest) {
                 [defaultCourseId]
             );
             if (cRows.length) {
-                return { ...cRows[0], default_course_id: defaultCourseId };
+                return { ...cRows[0], grade_scale: s?.grade_scale ?? null, default_course_id: defaultCourseId };
             }
         }
 
@@ -41,6 +55,7 @@ export async function GET(req: NextRequest) {
             late_penalty: s.late_penalty,
             pass_threshold: s.pass_threshold,
             grading_defaults: s.grading_defaults,
+            grade_scale: s.grade_scale ?? null,
             default_course_id: defaultCourseId,
         };
     });
@@ -58,15 +73,16 @@ export async function POST(req: NextRequest) {
     const instructorId = payload.sub;
     await initSchema();
     const body = await req.json().catch(() => ({}));
-    const { courseName, enrollmentCode, attempts, latePenalty, passThreshold, gradingDefaults } = body || {};
+    const { courseName, enrollmentCode, attempts, latePenalty, passThreshold, gradingDefaults, gradeScale } = body || {};
+    const scale = sanitizeGradeScale(gradeScale);
 
     await withInstructorContext(instructorId, async () => {
         // Keep legacy instructor_settings updated (back-compat)
         await query(
-            `INSERT INTO instructor_settings (instructor_id, course_name, enrollment_code, attempts, late_penalty, pass_threshold, grading_defaults)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (instructor_id) DO UPDATE SET course_name=$2, enrollment_code=$3, attempts=$4, late_penalty=$5, pass_threshold=$6, grading_defaults=$7`,
-            [instructorId, courseName, enrollmentCode, attempts, latePenalty, passThreshold, gradingDefaults]
+            `INSERT INTO instructor_settings (instructor_id, course_name, enrollment_code, attempts, late_penalty, pass_threshold, grading_defaults, grade_scale)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (instructor_id) DO UPDATE SET course_name=$2, enrollment_code=$3, attempts=$4, late_penalty=$5, pass_threshold=$6, grading_defaults=$7, grade_scale=$8`,
+            [instructorId, courseName, enrollmentCode, attempts, latePenalty, passThreshold, gradingDefaults, scale]
         );
 
         // Update default course settings too (new model)

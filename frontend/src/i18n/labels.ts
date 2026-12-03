@@ -78,6 +78,7 @@ const FEEDBACK_EXACT: Record<string, string> = {
     'RESULTS: The output of the query is not correct.': 'РЕЗУЛЬТАТ: вывод запроса неверен.',
     'SYNTAX: Correct! Well done.': 'СИНТАКСИС: верно. Отличная работа.',
     'SYNTAX: The query is not parseable.': 'СИНТАКСИС: запрос не разбирается.',
+    'The query is not parseable.': 'Запрос не разбирается.',
     'SEMANTICS: Correct! Well done.': 'СЕМАНТИКА: верно. Отличная работа.',
     'SEMANTICS: Since the query is not parseable, we could not verify the semantics.': 'СЕМАНТИКА: запрос не разбирается, поэтому семантику проверить нельзя.',
     'The query is not parseable. Therefore, the semantics could not be verified.': 'Запрос не разбирается, поэтому семантику проверить нельзя.',
@@ -241,6 +242,58 @@ export function displayFeedback(text: string): string {
 
     match = trimmed.match(/^No CREATE statement found\.?$/);
     if (match) return 'Оператор CREATE не найден.';
+
+    match = trimmed.match(/^🟢\s*Correct\.?$/);
+    if (match) return '🟢 Верно.';
+
+    match = trimmed.match(/^5️⃣\s*Additional Information:?$/);
+    if (match) return '5️⃣ Дополнительно:';
+
+    match = trimmed.match(/^●\s*Syntax Analysis:\s*([\s\S]*)$/);
+    if (match) return `● Синтаксис: ${displayFeedback(match[1])}`;
+
+    match = trimmed.match(/^●\s*Results Analysis:\s*([\s\S]*)$/);
+    if (match) return `● Результат: ${displayFeedback(match[1])}`;
+
+    match = trimmed.match(/^Correct semantics\.?$/);
+    if (match) return 'Семантика верна.';
+
+    match = trimmed.match(/^Correct results are contained within the query results\.?$/);
+    if (match) return 'Нужные строки есть в результате запроса.';
+
+    match = trimmed.match(/^Syntax minor error\. The query was changed to '([\s\S]+)' make it parseable\.?$/);
+    if (match) return `Небольшая ошибка синтаксиса. Чтобы запрос разбирался, он был изменён на «${match[1]}».`;
+
+    match = trimmed.match(/^Semantics minor error\. Maybe you meant '([\s\S]+)'\??$/);
+    if (match) return `Небольшая ошибка семантики. Возможно, имелось в виду «${match[1]}».`;
+
+    match = trimmed.match(/^Excellent! Your DROP statement matches the reference\.?$/);
+    if (match) return 'Отлично! Оператор DROP совпадает с эталоном.';
+
+    match = trimmed.match(/^This quiz was graded as an introductory quiz\. We placed more weight on syntax, then semantics and finally results\.?$/);
+    if (match) return 'Проверка с приоритетом синтаксиса, затем семантики и результата.';
+
+    match = trimmed.match(/^This quiz was graded as an intermediate quiz\. We placed more weight on semantics, then syntax and finally results\.?$/);
+    if (match) return 'Проверка с приоритетом семантики, затем синтаксиса и результата.';
+
+    match = trimmed.match(/^This quiz was graded as an advanced quiz\. We placed more weight on results, then semantics and finally syntax\.?$/);
+    if (match) return 'Проверка с приоритетом результата, затем семантики и синтаксиса.';
+
+    match = trimmed.match(/^There was an error in grading this quiz\.?$/);
+    if (match) return 'При проверке произошла ошибка.';
+
+    match = trimmed.match(/^(NOT NULL constraint|DEFAULT) for '([^']*)'$/);
+    if (match) return match[1] === 'DEFAULT' ? `значение по умолчанию для «${match[2]}»` : `NOT NULL для «${match[2]}»`;
+
+    const partLabels: Record<string, string> = {
+        'Table name': 'имя таблицы',
+        'Column names': 'имена столбцов',
+        'DROP target': 'объект DROP',
+        'Dropped relation': 'удаляемая таблица',
+        'Schema of DROP': 'схема DROP',
+        'DROP options': 'параметры DROP',
+    };
+    if (partLabels[trimmed]) return partLabels[trimmed];
 
     return text;
 }

@@ -202,16 +202,30 @@ export default function ClassRoster() {
     }
 
     function readCadetPhoto(file: File, apply: (photo: { image: string; contentType: string }, preview: string) => void) {
-        const contentType = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
+        const name = file.name.toLowerCase();
+        const contentType = file.type === 'image/jpg' || name.endsWith('.jpg') || name.endsWith('.jpeg') ? 'image/jpeg'
+            : file.type === 'image/png' || name.endsWith('.png') ? 'image/png'
+            : file.type === 'image/webp' || name.endsWith('.webp') ? 'image/webp'
+            : file.type;
         if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) { setErr(ru.roster.photoType); return; }
-        if (file.size > 500_000) { setErr(ru.roster.photoTooBig); return; }
-        const reader = new FileReader();
-        reader.onload = () => {
-            const preview = String(reader.result || '');
-            apply({ image: preview.replace(/^data:[^;]+;base64,/, ''), contentType }, preview);
+        const image = new Image();
+        const local = URL.createObjectURL(file);
+        image.onload = () => {
+            const max = 640;
+            const scale = Math.min(1, max / Math.max(image.width || 1, image.height || 1));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round((image.width || 1) * scale));
+            canvas.height = Math.max(1, Math.round((image.height || 1) * scale));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) { URL.revokeObjectURL(local); setErr(ru.roster.photoType); return; }
+            ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+            const preview = canvas.toDataURL('image/jpeg', 0.82);
+            URL.revokeObjectURL(local);
+            apply({ image: preview.replace(/^data:[^;]+;base64,/, ''), contentType: 'image/jpeg' }, preview);
             setErr('');
         };
-        reader.readAsDataURL(file);
+        image.onerror = () => { URL.revokeObjectURL(local); setErr(ru.roster.photoType); };
+        image.src = local;
     }
 
     async function exportLinks() {

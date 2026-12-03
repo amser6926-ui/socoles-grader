@@ -182,6 +182,7 @@ export async function initSchema() {
 
     // Add multi-course pointer (idempotent)
     await query(`ALTER TABLE instructor_settings ADD COLUMN IF NOT EXISTS default_course_id UUID NULL;`);
+    await query(`ALTER TABLE instructor_settings ADD COLUMN IF NOT EXISTS grade_scale JSONB NULL;`);
 
     // Migrate late_penalty to NUMERIC if needed
     try {
