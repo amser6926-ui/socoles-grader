@@ -68,7 +68,8 @@ SqlGuardResult guard_student_sql(const std::string &sql, const std::string &job_
     }
     const std::set<std::string> allowed = {
         "SelectStmt", "InsertStmt", "UpdateStmt", "DeleteStmt",
-        "CreateStmt", "AlterTableStmt", "ViewStmt", "DropStmt"};
+        "CreateStmt", "AlterTableStmt", "ViewStmt", "DropStmt",
+        "GrantStmt", "GrantRoleStmt", "CreateRoleStmt", "AlterRoleStmt"};
     for (const auto &stmt : statements)
     {
         std::string type = AbstractSyntaxTree::get_statement_type(stmt);
@@ -105,4 +106,29 @@ SqlGuardResult guard_student_sql(const std::string &sql, const std::string &job_
     }
     result.allowed = true;
     return result;
+}
+
+bool sql_affects_privileges(const std::string &sql)
+{
+    PgQueryParseResult parsed = pg_query_parse(sql.c_str());
+    if (parsed.error)
+    {
+        pg_query_free_parse_result(parsed);
+        return false;
+    }
+    auto tree = nlohmann::json::parse(parsed.parse_tree, nullptr, false);
+    pg_query_free_parse_result(parsed);
+    if (tree.is_discarded())
+        return false;
+    AbstractSyntaxTree ast;
+    auto root = std::make_shared<AbstractSyntaxTree::Node>("root", "");
+    ast.build_tree(tree, root);
+    const std::set<std::string> kinds = {
+        "GrantStmt", "GrantRoleStmt", "CreateRoleStmt", "AlterRoleStmt"};
+    for (const auto &stmt : AbstractSyntaxTree::get_statements(root))
+    {
+        if (kinds.count(AbstractSyntaxTree::get_statement_type(stmt)))
+            return true;
+    }
+    return false;
 }

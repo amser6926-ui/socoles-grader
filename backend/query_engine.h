@@ -41,6 +41,8 @@ private:
     std::string port_;
     std::string job_schema_;
     std::string job_password_;
+    std::vector<std::string> roles_before_;
+    bool captured_roles_ = false;
     std::unique_ptr<MyDuckDB> duckdb_;
     /// Executes student SQL. On the front-end path this is a one-shot role.
     std::unique_ptr<MyPostgres> pg_;

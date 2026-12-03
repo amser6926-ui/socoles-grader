@@ -67,6 +67,7 @@ const CLAUSE_LABELS: Record<string, string> = {
     'ORDER BY clause': 'конструкция ORDER BY',
     'LIMIT/OFFSET clause': 'конструкция LIMIT/OFFSET',
     'LIMIT clause': 'конструкция LIMIT',
+    'Privilege effect': 'права доступа',
 };
 
 const FEEDBACK_EXACT: Record<string, string> = {
@@ -116,6 +117,7 @@ const FEEDBACK_EXACT: Record<string, string> = {
     'This question has no model query.': 'У вопроса нет эталонного запроса.',
     'The grader returned no score.': 'Автопроверка не вернула оценку.',
     'Missing model queries': 'Не передан эталонный запрос',
+    'Privileges are checked by effect, not by the wording of the command.': 'Права проверяются по результату, а не по тексту команды.',
 };
 
 function normalizeFeedback(text: string) {

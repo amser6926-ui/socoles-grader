@@ -59,6 +59,17 @@ int main()
     expect(guard_student_sql("CREATE TABLE room (name text);", "sjob").allowed, "plain CREATE is allowed");
     expect(guard_student_sql("SELECT name FROM room;", "sjob").allowed, "plain SELECT is allowed");
     expect(guard_student_sql("DROP TABLE room;", "sjob").allowed, "plain DROP is allowed");
+    expect(guard_student_sql("INSERT INTO room (name) VALUES ('a');", "sjob").allowed, "plain INSERT is allowed");
+    expect(guard_student_sql("UPDATE room SET name = 'a';", "sjob").allowed, "plain UPDATE is allowed");
+    expect(guard_student_sql("DELETE FROM room;", "sjob").allowed, "plain DELETE is allowed");
+    expect(guard_student_sql("GRANT SELECT ON room TO bob;", "sjob").allowed, "GRANT on the job schema is allowed");
+    expect(guard_student_sql("REVOKE SELECT ON room FROM bob;", "sjob").allowed, "REVOKE on the job schema is allowed");
+    expect(guard_student_sql("CREATE ROLE bob;", "sjob").allowed, "CREATE ROLE is allowed");
+    expect(guard_student_sql("ALTER ROLE bob LOGIN;", "sjob").allowed, "ALTER ROLE is allowed");
+    expect(sql_affects_privileges("GRANT SELECT ON room TO bob;"), "GRANT changes privileges");
+    expect(sql_affects_privileges("REVOKE ALL ON room FROM PUBLIC;"), "REVOKE changes privileges");
+    expect(!sql_affects_privileges("INSERT INTO room (name) VALUES ('a');"), "INSERT does not take the privilege path");
+    expect(!guard_student_sql("GRANT SELECT ON public.room TO bob;", "sjob").allowed, "GRANT on another schema is rejected");
     expect(!guard_student_sql("DROP TABLE public.victim;", "sjob").allowed, "qualified DROP is rejected");
     expect(!guard_student_sql("CREATE TABLE public.t (id int);", "sjob").allowed, "qualified CREATE is rejected");
     expect(!guard_student_sql("SELECT * FROM public.room;", "sjob").allowed, "qualified SELECT is rejected");

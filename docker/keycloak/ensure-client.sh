@@ -24,6 +24,9 @@ fi
 
 "$KCADM" update realms/socoles \
   -s registrationAllowed=false \
+  -s internationalizationEnabled=true \
+  -s 'supportedLocales=["ru"]' \
+  -s defaultLocale=ru \
   -s displayName="Программа для тестирования SQLAM" \
   -s displayNameHtml="Программа для тестирования SQLAM"
 
@@ -54,4 +57,4 @@ if [ -n "${KEYCLOAK_INSTRUCTOR_USERNAME:-}" ] && [ -n "${KEYCLOAK_INSTRUCTOR_PAS
   fi
 fi
 
-echo "registration off, logout redirects registered, display name: Программа для тестирования SQLAM"
+echo "registration off, login language ru, logout redirects registered, display name: Программа для тестирования SQLAM"

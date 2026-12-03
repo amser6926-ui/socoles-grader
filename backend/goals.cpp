@@ -592,6 +592,15 @@ Common::comparision_result Goals::compare_single_statement(const std::shared_ptr
         info = Drop_clause::compare(Drop_clause::get_info(ref_stmt_node), Drop_clause::get_info(stu_stmt_node));
         success_message = "Excellent! Your DROP statement matches the reference.\n";
     }
+    else if (ref_type == "GrantStmt" || ref_type == "GrantRoleStmt" || ref_type == "CreateRoleStmt" || ref_type == "AlterRoleStmt")
+    {
+        // Shown only when the privilege snapshot already differs. A matching effect
+        // is marked correct earlier, from the result comparison.
+        info.equal = false;
+        info.incorrect_parts.push_back("Privilege effect");
+        info.message = "Privileges are checked by effect, not by the wording of the command.\n";
+        success_message = "";
+    }
     else
     {
         oss << "Unsupported statement type: " << ref_type << "\n";

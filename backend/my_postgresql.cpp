@@ -7,8 +7,246 @@
 #include "clauses/common.h"
 #include "limits.h"
 #include "metrics.h"
+#include "sql_guard.h"
 
 using namespace pqxx;
+
+namespace
+{
+    std::string quote_ident(const std::string &name)
+    {
+        std::string out = "\"";
+        for (char c : name)
+        {
+            if (c == '"')
+                out += "\"\"";
+            else
+                out += c;
+        }
+        out += '"';
+        return out;
+    }
+
+    // Catalog privileges plus a non-superuser probe of SELECT/INSERT/UPDATE/DELETE.
+    // The probe role is created inside a savepoint and rolled back.
+    void append_privilege_rows(work &tx, std::vector<std::vector<std::string>> &rows)
+    {
+        auto acl = tx.exec(
+            "SELECT c.relname, "
+            "CASE WHEN acl.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, "
+            "acl.privilege_type, "
+            "CASE WHEN acl.is_grantable THEN 'with-grant' ELSE 'no-grant' END "
+            "FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r'::\"char\", c.relowner))) AS acl "
+            "LEFT JOIN pg_roles r ON r.oid = acl.grantee "
+            "WHERE n.nspname = current_schema() AND c.relkind IN ('r','v','p') "
+            "ORDER BY 1, 2, 3");
+        for (const auto &row : acl)
+        {
+            rows.push_back({"priv", row[0].c_str(), row[1].is_null() ? "" : row[1].c_str(), row[2].c_str(), row[3].c_str()});
+        }
+        auto schema_acl = tx.exec(
+            "SELECT CASE WHEN acl.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, acl.privilege_type "
+            "FROM pg_namespace n "
+            "CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl, acldefault('n'::\"char\", n.nspowner))) AS acl "
+            "LEFT JOIN pg_roles r ON r.oid = acl.grantee "
+            "WHERE n.nspname = current_schema() "
+            "ORDER BY 1, 2");
+        for (const auto &row : schema_acl)
+        {
+            rows.push_back({"schema-priv", row[0].is_null() ? "" : row[0].c_str(), row[1].c_str()});
+        }
+        auto column_acl = tx.exec(
+            "SELECT c.relname, a.attname, "
+            "CASE WHEN acl.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, "
+            "acl.privilege_type, "
+            "CASE WHEN acl.is_grantable THEN 'with-grant' ELSE 'no-grant' END "
+            "FROM pg_attribute a "
+            "JOIN pg_class c ON c.oid = a.attrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "CROSS JOIN LATERAL aclexplode(a.attacl) AS acl "
+            "LEFT JOIN pg_roles r ON r.oid = acl.grantee "
+            "WHERE n.nspname = current_schema() AND a.attacl IS NOT NULL AND a.attnum > 0 "
+            "ORDER BY 1, 2, 3, 4");
+        for (const auto &row : column_acl)
+        {
+            rows.push_back({"col-priv", row[0].c_str(), row[1].c_str(), row[2].is_null() ? "" : row[2].c_str(), row[3].c_str(), row[4].c_str()});
+        }
+        auto db_acl = tx.exec(
+            "SELECT CASE WHEN acl.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, acl.privilege_type, "
+            "CASE WHEN acl.is_grantable THEN 'with-grant' ELSE 'no-grant' END "
+            "FROM pg_database d "
+            "CROSS JOIN LATERAL aclexplode(COALESCE(d.datacl, acldefault('d'::\"char\", d.datdba))) AS acl "
+            "LEFT JOIN pg_roles r ON r.oid = acl.grantee "
+            "WHERE d.datname = current_database() "
+            "ORDER BY 1, 2");
+        for (const auto &row : db_acl)
+        {
+            rows.push_back({"db-priv", row[0].is_null() ? "" : row[0].c_str(), row[1].c_str(), row[2].c_str()});
+        }
+        auto members = tx.exec(
+            "SELECT r.rolname, m.rolname FROM pg_auth_members am "
+            "JOIN pg_roles r ON r.oid = am.roleid "
+            "JOIN pg_roles m ON m.oid = am.member "
+            "WHERE r.rolname <> current_user AND m.rolname <> current_user "
+            "ORDER BY 1, 2");
+        for (const auto &row : members)
+        {
+            rows.push_back({"member", row[0].c_str(), row[1].c_str()});
+        }
+        auto defaults = tx.exec(
+            "SELECT pg_get_userbyid(d.defaclrole), "
+            "CASE WHEN d.defaclnamespace = 0 THEN '' ELSE n.nspname END, "
+            "d.defaclobjtype::text, "
+            "CASE WHEN acl.grantee = 0 THEN 'PUBLIC' ELSE r.rolname END, "
+            "acl.privilege_type, "
+            "CASE WHEN acl.is_grantable THEN 'with-grant' ELSE 'no-grant' END "
+            "FROM pg_default_acl d "
+            "LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace "
+            "CROSS JOIN LATERAL aclexplode(d.defaclacl) AS acl "
+            "LEFT JOIN pg_roles r ON r.oid = acl.grantee "
+            "WHERE d.defaclnamespace = 0 OR n.nspname = current_schema() "
+            "ORDER BY 1, 2, 3, 4, 5");
+        for (const auto &row : defaults)
+        {
+            rows.push_back({"default-priv", row[0].c_str(), row[1].is_null() ? "" : row[1].c_str(), row[2].c_str(), row[3].is_null() ? "" : row[3].c_str(), row[4].c_str(), row[5].c_str()});
+        }
+        auto roles = tx.exec(
+            "SELECT rolname, rolcanlogin::text FROM pg_roles "
+            "WHERE rolname <> current_user AND NOT rolsuper AND rolname NOT LIKE 'pg\\_%' "
+            "ORDER BY 1");
+        for (const auto &row : roles)
+        {
+            rows.push_back({"role", row[0].c_str(), row[1].c_str()});
+        }
+
+        std::vector<std::string> tables;
+        auto table_names = tx.exec(
+            "SELECT c.relname FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = current_schema() AND c.relkind IN ('r','v') "
+            "ORDER BY 1 LIMIT 8");
+        for (const auto &row : table_names)
+            tables.push_back(row[0].c_str());
+
+        std::set<std::string> grantees;
+        for (const auto &row : rows)
+        {
+            if (row.size() > 2 && row[0] == "priv" && row[2] != "PUBLIC" && !row[2].empty())
+                grantees.insert(row[2]);
+            if (row.size() > 1 && row[0] == "schema-priv" && row[1] != "PUBLIC" && !row[1].empty())
+                grantees.insert(row[1]);
+        }
+        auto me = tx.exec("SELECT current_user");
+        if (!me.empty())
+            grantees.erase(std::string(me[0][0].c_str()));
+
+        auto sql_lit = [](const std::string &value) {
+            std::string out = "'";
+            for (char c : value)
+            {
+                if (c == '\'')
+                    out += "''";
+                else
+                    out += c;
+            }
+            out += '\'';
+            return out;
+        };
+        auto first_column = [&](const std::string &table) -> std::string {
+            auto cols = tx.exec(
+                "SELECT a.attname FROM pg_attribute a "
+                "JOIN pg_class c ON c.oid = a.attrelid "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = current_schema() AND c.relname = " + sql_lit(table) +
+                " AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum LIMIT 1");
+            return cols.empty() ? "" : std::string(cols[0][0].c_str());
+        };
+        auto attempt_sql = [&](const std::string &table, const std::string &action) -> std::string {
+            if (action == "SELECT")
+                return "SELECT 1 FROM " + quote_ident(table) + " LIMIT 0";
+            if (action == "INSERT")
+                return "INSERT INTO " + quote_ident(table) + " SELECT * FROM " + quote_ident(table) + " WHERE false";
+            if (action == "DELETE")
+                return "DELETE FROM " + quote_ident(table) + " WHERE false";
+            std::string col = first_column(table);
+            if (col.empty())
+                return "";
+            return "UPDATE " + quote_ident(table) + " SET " + quote_ident(col) + " = " + quote_ident(col) + " WHERE false";
+        };
+        auto probe = [&](const std::vector<std::string> &setup, const std::string &label) {
+            const char *actions[] = {"SELECT", "INSERT", "UPDATE", "DELETE"};
+            tx.exec("SAVEPOINT priv_probe");
+            try
+            {
+                for (const auto &step : setup)
+                    tx.exec(step);
+                for (const auto &table : tables)
+                {
+                    for (const char *action : actions)
+                    {
+                        std::string sql = attempt_sql(table, action);
+                        std::string outcome = "denied";
+                        tx.exec("SAVEPOINT priv_action");
+                        try
+                        {
+                            if (!sql.empty())
+                            {
+                                tx.exec(sql);
+                                outcome = "allowed";
+                            }
+                            tx.exec("ROLLBACK TO SAVEPOINT priv_action");
+                        }
+                        catch (const std::exception &)
+                        {
+                            tx.exec("ROLLBACK TO SAVEPOINT priv_action");
+                            outcome = "denied";
+                        }
+                        rows.push_back({"probe", table, label, action, outcome});
+                    }
+                }
+                tx.exec("ROLLBACK TO SAVEPOINT priv_probe");
+            }
+            catch (const std::exception &)
+            {
+                tx.exec("ROLLBACK TO SAVEPOINT priv_probe");
+                for (const auto &table : tables)
+                {
+                    for (const char *action : actions)
+                        rows.push_back({"probe", table, label, action, "unavailable"});
+                }
+            }
+        };
+
+        // A role with no grants shows what PUBLIC is allowed to do.
+        probe({"CREATE ROLE sqlam_priv_probe NOLOGIN NOSUPERUSER", "GRANT sqlam_priv_probe TO CURRENT_USER", "SET LOCAL ROLE sqlam_priv_probe"}, "PUBLIC");
+        int probed = 0;
+        for (const auto &role : grantees)
+        {
+            if (probed >= 8)
+                break;
+            if (role == "sqlam_priv_probe")
+                continue;
+            probe({"GRANT " + quote_ident(role) + " TO CURRENT_USER", "SET LOCAL ROLE " + quote_ident(role)}, role);
+            probed++;
+        }
+        // The result comparison keeps three fields, so the rest of each privilege row is packed into the third.
+        for (auto &row : rows)
+        {
+            if (row.size() <= 3)
+                continue;
+            std::string info = row[2];
+            for (size_t i = 3; i < row.size(); ++i)
+            {
+                info += " ";
+                info += row[i];
+            }
+            row = {row[0], row[1], info};
+        }
+        std::sort(rows.begin(), rows.end());
+    }
+}
 
 MyPostgres::MyPostgres()
     : conn() // uses PGSERVICE or environment defaults
@@ -359,7 +597,31 @@ MyPostgres::execute_query_not_select(const std::string &query, std::string &erro
             after_checks[tbl] = std::move(defs);
         }
 
+        std::vector<std::vector<std::string>> privilege_rows;
+        if (sql_affects_privileges(clean_q))
+        {
+            tx.exec("SAVEPOINT priv_capture");
+            try
+            {
+                append_privilege_rows(tx, privilege_rows);
+                tx.exec("RELEASE SAVEPOINT priv_capture");
+            }
+            catch (const std::exception &)
+            {
+                try
+                {
+                    tx.exec("ROLLBACK TO SAVEPOINT priv_capture");
+                }
+                catch (const std::exception &)
+                {
+                }
+                throw;
+            }
+        }
+
         tx.abort(); // rollback everything
+        for (const auto &row : privilege_rows)
+            data.push_back(row);
 
         // 8) Detect diffs
         for (auto const &tbl : before_tables)

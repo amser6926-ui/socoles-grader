@@ -1,4 +1,5 @@
 #include "query_engine.h"
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
@@ -138,6 +139,32 @@ void Query_Engine::drop_job_role()
     provisioner_->execute_query_cud("SET ROLE \"" + ident + "\"", err);
     provisioner_->execute_query_cud("DROP SCHEMA IF EXISTS \"" + ident + "\" CASCADE", err);
     provisioner_->execute_query_cud("RESET ROLE", err);
+    if (captured_roles_)
+    {
+        auto now = provisioner_->execute_query_select("SELECT rolname FROM pg_roles", err);
+        for (const auto &row : now)
+        {
+            if (row.empty())
+                continue;
+            const std::string name = row[0];
+            if (name == ident)
+                continue;
+            if (std::find(roles_before_.begin(), roles_before_.end(), name) != roles_before_.end())
+                continue;
+            std::string quoted;
+            for (char c : name)
+            {
+                if (c == '"')
+                    quoted += "\"\"";
+                else
+                    quoted += c;
+            }
+            provisioner_->execute_query_cud("DROP OWNED BY \"" + quoted + "\"", err);
+            provisioner_->execute_query_cud("DROP ROLE IF EXISTS \"" + quoted + "\"", err);
+        }
+    }
+    roles_before_.clear();
+    captured_roles_ = false;
     provisioner_->execute_query_cud("DROP OWNED BY \"" + ident + "\"", err);
     provisioner_->execute_query_cud("DROP ROLE IF EXISTS \"" + ident + "\"", err);
 }
@@ -162,6 +189,19 @@ void Query_Engine::begin_isolated_job()
     if (role[0][3] != opts_.postgresql_dbname)
         throw std::runtime_error("sandbox unavailable: runner is not connected to the grader database");
 
+    roles_before_.clear();
+    captured_roles_ = false;
+    auto known_roles = provisioner_->execute_query_select("SELECT rolname FROM pg_roles", err);
+    if (err.empty() && !known_roles.empty())
+    {
+        for (const auto &row : known_roles)
+        {
+            if (!row.empty())
+                roles_before_.push_back(row[0]);
+        }
+        captured_roles_ = true;
+    }
+
     job_schema_ = "s" + random_token(16);
     job_password_ = random_token(32);
     const std::string ident = job_schema_;
@@ -173,7 +213,7 @@ void Query_Engine::begin_isolated_job()
     }
     bool created = provisioner_->execute_query_cud(
                        "CREATE ROLE \"" + ident + "\" LOGIN PASSWORD " + quote_sql(job_password_) +
-                           " NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS",
+                           " NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS",
                        err) &&
                    provisioner_->execute_query_cud("GRANT \"" + ident + "\" TO CURRENT_USER", err) &&
                    provisioner_->execute_query_cud("GRANT CONNECT ON DATABASE \"" + db + "\" TO \"" + ident + "\"", err) &&

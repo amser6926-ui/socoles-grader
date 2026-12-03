@@ -41,12 +41,16 @@ export default function HomePage() {
 
         <Grid container spacing={2}>
           {/* Student Card (primary palette) */}
-          <Grid size={{ xs: 12, md: 6 }}>
+          <Grid size={{ xs: 12, md: 6 }} sx={{ display: 'flex' }}>
             <Link href={{ pathname: '/login/student' }} legacyBehavior passHref>
-              <a style={{ textDecoration: 'none' }}>
+              <a style={{ textDecoration: 'none', display: 'flex', width: '100%' }}>
                 <Card
                   variant="outlined"
                   sx={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
                     borderRadius: '6px',
                     overflow: 'hidden',
                     borderColor: 'rgba(29, 78, 216, 0.10)',
@@ -58,7 +62,7 @@ export default function HomePage() {
                     }
                   }}
                 >
-                  <CardActionArea>
+                  <CardActionArea sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}>
                     {/* Header bar to mirror homepage style */}
                     <Box
                       sx={{
@@ -74,7 +78,7 @@ export default function HomePage() {
                       {m.home.student}
                     </Box>
 
-                    <CardContent sx={{ p: 3, display: 'grid', gap: 1, placeItems: 'center' }}>
+                    <CardContent sx={{ p: 3, flex: 1, display: 'grid', gap: 1, placeItems: 'center', alignContent: 'center' }}>
                       <Avatar src="/icons/reading-book.png" alt={m.home.studentAlt} sx={{ width: 40, height: 40, bgcolor: 'secondary.main', mb: 1 }} />
                       <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center' }}>
                         {m.home.studentBlurb}
@@ -87,12 +91,16 @@ export default function HomePage() {
           </Grid>
 
           {/* Instructor Card (secondary palette) */}
-          <Grid size={{ xs: 12, md: 6 }}>
+          <Grid size={{ xs: 12, md: 6 }} sx={{ display: 'flex' }}>
             <Link href={{ pathname: '/login/instructor' }} legacyBehavior passHref>
-              <a style={{ textDecoration: 'none' }}>
+              <a style={{ textDecoration: 'none', display: 'flex', width: '100%' }}>
                 <Card
                   variant="outlined"
                   sx={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
                     borderRadius: '6px',
                     overflow: 'hidden',
                     borderColor: 'rgba(29, 78, 216, 0.10)',
@@ -104,7 +112,7 @@ export default function HomePage() {
                     }
                   }}
                 >
-                  <CardActionArea>
+                  <CardActionArea sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}>
                     {/* Header bar to mirror homepage style */}
                     <Box
                       sx={{
@@ -120,7 +128,7 @@ export default function HomePage() {
                       {m.home.instructor}
                     </Box>
 
-                    <CardContent sx={{ p: 3, display: 'grid', gap: 1, placeItems: 'center' }}>
+                    <CardContent sx={{ p: 3, flex: 1, display: 'grid', gap: 1, placeItems: 'center', alignContent: 'center' }}>
                       <Avatar src="/icons/teacher.png" alt={m.home.instructorAlt} sx={{ width: 40, height: 40, bgcolor: 'primary.main', mb: 1 }} />
                       <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center' }}>
                         {m.home.instructorBlurb}

@@ -119,7 +119,7 @@ docker compose up -d
 docker compose logs keycloak-bootstrap
 ```
 
-Сервис `keycloak-bootstrap` один раз правит уже существующий Keycloak и завершается. Он не переимпортирует realm и не стирает пользователей. Успешный лог содержит: registration off, logout redirects registered, display name: Программа для тестирования SQLAM.
+Сервис `keycloak-bootstrap` один раз правит уже существующий Keycloak и завершается. Он не переимпортирует realm и не стирает пользователей. Успешный лог содержит: registration off, login language ru, logout redirects registered, display name: Программа для тестирования SQLAM. Форма входа преподавателя после этого на русском: «Вход в учетную запись», «Имя пользователя или E-mail», «Пароль», «Забыли пароль?», кнопка «Вход». Если браузер помнит английский язык, обновите страницу.
 
 Строка `ensure-client.sh: line 4: set: pipefail` значит, что сам bootstrap упал: у файла скрипта окончания строк Windows (CRLF), и Bash читает `pipefail` вместе с лишним символом возврата каретки. Это журнал контейнера в том же окне PowerShell. Другая оболочка здесь ни при чём.
 
