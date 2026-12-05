@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { Fragment, useEffect, useState, useRef, useMemo } from 'react';
 import { Avatar, Box, Button, Chip, Snackbar, Alert, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, TextField, Stack, IconButton, Tooltip, Typography, Switch, FormControlLabel, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -11,6 +11,7 @@ import CancelIcon from '@mui/icons-material/CancelOutlined';
 import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import Papa from 'papaparse';
 import PageCard from '@/components/PageCard';
+import StatsView from '@/features/student/StatsView';
 import HeaderActions from '@/components/HeaderActions';
 import { useAuth } from '@/features/auth/AuthProvider';
 import type { RosterEntry, InviteResponse, Assignment, Submission } from '@/lib/types';
@@ -67,6 +68,8 @@ export default function ClassRoster() {
         };
         const compare = (a: RosterEntry, b: RosterEntry, key: RosterSortKey) => valueOf(a, key).localeCompare(valueOf(b, key), 'ru', { numeric: true, sensitivity: 'base' });
         return filtered.slice().sort((a, b) => {
+            const group = (a.groupNumber || '').localeCompare(b.groupNumber || '', 'ru', { numeric: true, sensitivity: 'base' });
+            if (group !== 0) return group;
             const primary = compare(a, b, sortKey);
             if (primary !== 0) return sortDir === 'asc' ? primary : -primary;
             const tieKey: RosterSortKey = sortKey === 'lastName' ? 'groupNumber' : 'lastName';
@@ -506,6 +509,7 @@ export default function ClassRoster() {
     return (
         <PageCard headerTitle={ru.roster.title} headerProps={{ height: 56 }} headerActions={headerActions} headerActionsVariant='plain' loadingProgress={busy || exportingCsv}>
             <Box sx={{ p: { xs: 1.5, md: 2 } }}>
+                <Box sx={{ mb: 2 }}><StatsView instructor /></Box>
                 {(isInstructor || isTA) && (
                     <Box sx={{ mb: 2 }}>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{ru.roster.fileHelp}</Typography>
@@ -576,8 +580,17 @@ export default function ClassRoster() {
                         </TableRow>
                     </TableHead>
                     <TableBody>
-                        {rowsToShow.map((r, idx) => (
-                            <TableRow key={r.id} hover>
+                        {rowsToShow.map((r, idx) => {
+                            const group = (r.groupNumber || '').trim() || '—';
+                            const prev = idx > 0 ? ((rowsToShow[idx - 1].groupNumber || '').trim() || '—') : '';
+                            return (
+                            <Fragment key={r.id}>
+                            {group !== prev && (
+                                <TableRow key={`group-${group}`}>
+                                    <TableCell colSpan={isInstructor ? 9 : 8} sx={{ bgcolor: 'action.hover', fontWeight: 700, whiteSpace: 'normal' }}>{ru.reviews.group(group)}</TableCell>
+                                </TableRow>
+                            )}
+                            <TableRow hover>
                                 <TableCell>{idx + 1}</TableCell>
                                 <TableCell>{r.groupNumber || '—'}</TableCell>
                                 <TableCell>{r.lastName || r.name}</TableCell>
@@ -687,7 +700,9 @@ export default function ClassRoster() {
                                     ) : null}
                                 </TableCell>
                             </TableRow>
-                        ))}
+                            </Fragment>
+                            );
+                        })}
                         {rowsToShow.length === 0 && (
                             <TableRow>
                                 <TableCell colSpan={isInstructor ? 9 : 8} sx={{ whiteSpace: 'normal' }}>

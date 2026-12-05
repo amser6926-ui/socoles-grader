@@ -1,11 +1,11 @@
 "use client";
 import React from 'react';
 import { Box, Typography } from '@mui/material';
-import { extractSchema } from '@/lib/sqlSchema';
+import { extractSchema, type TableSchema } from '@/lib/sqlSchema';
 import { m } from '@/i18n';
 
-export default function SchemaPreview({ sql, emptyText = m.datasets.noCreate }: { sql: string; emptyText?: string }) {
-    const schema = extractSchema(sql);
+export default function SchemaPreview({ sql = '', tables, emptyText = m.datasets.noCreate }: { sql?: string; tables?: TableSchema[]; emptyText?: string }) {
+    const schema = tables && tables.length ? tables : extractSchema(sql);
     if (!schema.length) return <Typography variant='caption' color='text.secondary'>{emptyText}</Typography>;
     return (
         <Box sx={{ mt: .5, display: 'grid', gap: .5 }}>

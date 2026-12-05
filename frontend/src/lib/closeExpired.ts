@@ -15,6 +15,7 @@ export async function closeExpiredTests(): Promise<void> {
             AND s.started_at IS NOT NULL
             AND s.owner_id = current_setting('app.current_instructor')::uuid
             AND s.course_id IS NOT DISTINCT FROM NULLIF(current_setting('app.current_course', true), '')::uuid
+            AND COALESCE(a.mode, 'control') <> 'practice'
             AND s.started_at + (GREATEST(COALESCE(a.time_limit_minutes, 10), 1) || ' minutes')::interval <= now()
           LIMIT 40`
     );

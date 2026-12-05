@@ -28,7 +28,7 @@ export default function StudentCallback() {
                 if (!res.ok) throw new Error(uiError(data?.error, m.errors.generic));
                 const { token, student } = data;
                 localStorage.setItem('sqlgrader.student', JSON.stringify({ token, email: student.email, id: student.id, name: student.name, instructorId: student.instructorId }));
-                setUser({ name: student.email, role: 'student', token, instructorId: student.instructorId });
+                setUser({ name: student.name || student.email, role: 'student', token, instructorId: student.instructorId });
                 router.replace('/');
             } catch (e: any) {
                 setError(uiError(e, m.errors.generic));
@@ -47,7 +47,7 @@ export default function StudentCallback() {
             if (!res.ok) throw new Error(uiError(data?.error, m.errors.generic));
             const { token, student } = data;
             localStorage.setItem('sqlgrader.student', JSON.stringify({ token, email: student.email, id: student.id, name: student.name, instructorId: student.instructorId }));
-            setUser({ name: student.email, role: 'student', token, instructorId: student.instructorId });
+            setUser({ name: student.name || student.email, role: 'student', token, instructorId: student.instructorId });
             router.replace('/');
         } catch (e: any) {
             setError(uiError(e, m.errors.generic));

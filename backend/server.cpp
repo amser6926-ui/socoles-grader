@@ -333,6 +333,27 @@ int main()
                                                                                                             jsonResults[index]["Grade"] = info.grade;
                                                                                                             jsonResults[index]["Out Of"] = info.out_of;
                                                                                                             jsonResults[index]["Feedback"] = info.feedback;
+                                                                                                            auto write_rows = [](crow::json::wvalue &dest, const std::vector<std::vector<std::string>> &rows) {
+                                                                                                                const size_t limit = std::min<size_t>(rows.size(), 40);
+                                                                                                                for (size_t r = 0; r < limit; ++r)
+                                                                                                                {
+                                                                                                                    const size_t cols = std::min<size_t>(rows[r].size(), 12);
+                                                                                                                    if (!cols)
+                                                                                                                        dest[r][0] = "";
+                                                                                                                    for (size_t c = 0; c < cols; ++c)
+                                                                                                                        dest[r][c] = rows[r][c];
+                                                                                                                }
+                                                                                                            };
+                                                                                                            if (index < student_queries.size())
+                                                                                                            {
+                                                                                                                write_rows(jsonResults[index]["StudentOutput"], student_queries[index].get_output());
+                                                                                                                jsonResults[index]["StudentType"] = AbstractSyntaxTree::get_statement_type(student_queries[index].get_parse_tree());
+                                                                                                            }
+                                                                                                            if (!model_queries.empty())
+                                                                                                            {
+                                                                                                                write_rows(jsonResults[index]["ModelOutput"], model_queries[0].get_output());
+                                                                                                                jsonResults[index]["ModelType"] = AbstractSyntaxTree::get_statement_type(model_queries[0].get_parse_tree());
+                                                                                                            }
                                                                                                             // Rubric normalized values (0..1)
                                                                                                             jsonResults[index]["Rubric"]["syntax"] = info.rubric_syntax;
                                                                                                             jsonResults[index]["Rubric"]["semantics"] = info.rubric_semantics;

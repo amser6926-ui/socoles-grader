@@ -61,33 +61,60 @@ export async function query<T = any>(text: string, params?: any[]): Promise<{ ro
  * - We set those values using `SET LOCAL` so they only apply to this transaction.
  * - We also reuse one connection for the whole request, so all queries see the same settings.
  */
+async function courseDataOwner(client: { query: (text: string, params?: unknown[]) => Promise<{ rows: Array<{ owner_id?: string; id?: string }> }> }, actorId: string, courseId: string): Promise<string | null> {
+  const lookup = `SELECT c.owner_id::text AS owner_id
+     FROM courses c
+     WHERE c.id = $2
+       AND (
+         c.owner_id = $1
+         OR EXISTS (SELECT 1 FROM course_instructors ci WHERE ci.course_id = c.id AND ci.instructor_id = $1)
+       )
+     LIMIT 1`;
+  try {
+    const first = await client.query(lookup, [actorId, courseId]);
+    if (first.rows[0]?.owner_id) return String(first.rows[0].owner_id);
+  } catch { /* table may not exist during bootstrap */ }
+  return null;
+}
+
 export async function withInstructorContext<T>(instructorId: string, fn: () => Promise<T>): Promise<T> {
   const pool = getPool();
   const client = await pool.connect();
   return clientStorage.run({ client }, async () => {
     try {
       await client.query('BEGIN');
+      await client.query(`SELECT set_config($1, $2, true);`, ['app.actor_id', instructorId]);
       // set_config(name, value, is_local=true) -> LOCAL to this transaction
       // For the duration of this transaction, store the current instructor id in app.current_instructor
-      await client.query(`SELECT set_config($1, $2, true);`, ['app.current_instructor', instructorId]);
-
+      let dataOwner = instructorId;
       // Also scope to a default course for this instructor.
-      // This keeps older API routes working without explicitly passing a course id.
+      // A co-instructor's default course still belongs to the course owner.
       try {
         const { rows: courseRows } = await client.query(
-          `SELECT COALESCE(
+          `SELECT c.id::text AS id, c.owner_id::text AS owner_id
+             FROM courses c
+            WHERE c.id = COALESCE(
               (SELECT default_course_id FROM instructor_settings WHERE instructor_id=$1 LIMIT 1),
-              (SELECT id FROM courses WHERE owner_id=$1 ORDER BY created_at ASC LIMIT 1)
-            ) AS course_id`,
+              (SELECT id FROM courses WHERE owner_id=$1 ORDER BY created_at ASC LIMIT 1),
+              (SELECT course_id FROM course_instructors WHERE instructor_id=$1 ORDER BY created_at ASC LIMIT 1)
+            )
+              AND (
+                c.owner_id = $1
+                OR EXISTS (SELECT 1 FROM course_instructors ci WHERE ci.course_id = c.id AND ci.instructor_id = $1)
+              )
+            LIMIT 1`,
           [instructorId]
         );
-        const courseId = courseRows?.[0]?.course_id as string | null | undefined;
+        const courseId = courseRows?.[0]?.id as string | undefined;
+        const ownerId = courseRows?.[0]?.owner_id as string | undefined;
+        if (ownerId) dataOwner = ownerId;
         if (courseId) {
           await client.query(`SELECT set_config($1, $2, true);`, ['app.current_course', courseId]);
         }
       } catch {
         // ignore: during early bootstrap (before courses exist)
       }
+      await client.query(`SELECT set_config($1, $2, true);`, ['app.current_instructor', dataOwner]);
 
       const result = await fn();
       await client.query('COMMIT');
@@ -114,8 +141,11 @@ export async function withCourseContext<T>(instructorId: string, courseId: strin
   return clientStorage.run({ client }, async () => {
     try {
       await client.query('BEGIN');
-      // For the duration of this transaction, store the current instructor id in app.current_instructor
-      await client.query(`SELECT set_config($1, $2, true);`, ['app.current_instructor', instructorId]);
+      await client.query(`SELECT set_config($1, $2, true);`, ['app.actor_id', instructorId]);
+      const ownerId = await courseDataOwner(client, instructorId, courseId);
+      // Students already pass the course owner. A co-instructor is mapped to that owner.
+      const dataOwner = ownerId || instructorId;
+      await client.query(`SELECT set_config($1, $2, true);`, ['app.current_instructor', dataOwner]);
       // Also set the current course id in app.current_course
       await client.query(`SELECT set_config($1, $2, true);`, ['app.current_course', courseId]);
       const result = await fn();
@@ -283,6 +313,8 @@ export async function initSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );`);
     await query(`ALTER TABLE question_groups ALTER COLUMN course_id SET DEFAULT current_setting('app.current_course', true)::uuid;`);
+    await query(`ALTER TABLE question_groups ADD COLUMN IF NOT EXISTS closed BOOLEAN NOT NULL DEFAULT false;`);
+    await query(`ALTER TABLE questions ADD COLUMN IF NOT EXISTS closed BOOLEAN NOT NULL DEFAULT false;`);
     await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_question_groups_name ON question_groups (owner_id, course_id, lower(name));`);
 
     // Reusable datasets containing init SQL that can be referenced by questions
@@ -322,6 +354,28 @@ export async function initSchema() {
     await query(`ALTER TABLE assignments DROP CONSTRAINT IF EXISTS assignments_attempts_allowed_check;`).catch(() => { });
     await query(`ALTER TABLE assignments ADD CONSTRAINT assignments_attempts_allowed_check CHECK (attempts_allowed >= 0);`).catch(() => { });
     await query(`ALTER TABLE assignments ADD COLUMN IF NOT EXISTS time_limit_minutes INT NOT NULL DEFAULT 10;`);
+    await query(`ALTER TABLE assignments ADD COLUMN IF NOT EXISTS mode TEXT NOT NULL DEFAULT 'control';`);
+    await query(`ALTER TABLE assignments ADD COLUMN IF NOT EXISTS audience_groups TEXT[] NOT NULL DEFAULT '{}';`);
+    await query(`ALTER TABLE assignments ADD COLUMN IF NOT EXISTS closed BOOLEAN NOT NULL DEFAULT false;`);
+    await query(`CREATE TABLE IF NOT EXISTS course_instructors (
+      course_id UUID NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      instructor_id UUID NOT NULL REFERENCES instructors(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (course_id, instructor_id)
+    );`);
+    await query(`CREATE TABLE IF NOT EXISTS topic_materials (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      topic TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      filename TEXT NULL,
+      mime TEXT NULL,
+      content BYTEA NULL,
+      owner_id UUID REFERENCES instructors(id) ON DELETE CASCADE,
+      course_id UUID NULL REFERENCES courses(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );`);
+    await query(`ALTER TABLE topic_materials ALTER COLUMN course_id SET DEFAULT current_setting('app.current_course', true)::uuid;`);
 
     await query(`CREATE TABLE IF NOT EXISTS submissions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -440,6 +494,8 @@ export async function initSchema() {
     );`);
     // Backfill new columns for existing deployments (idempotent)
     await query(`ALTER TABLE question_submission_attempts ADD COLUMN IF NOT EXISTS manual BOOLEAN NOT NULL DEFAULT false;`);
+    await query(`ALTER TABLE question_submission_attempts ADD COLUMN IF NOT EXISTS result_view JSONB NULL;`);
+    await query(`ALTER TABLE question_submissions ADD COLUMN IF NOT EXISTS result_view JSONB NULL;`);
 
     await query(`ALTER TABLE question_submission_attempts ADD COLUMN IF NOT EXISTS course_id UUID NULL REFERENCES courses(id) ON DELETE CASCADE;`);
     await query(`ALTER TABLE question_submission_attempts ALTER COLUMN course_id SET DEFAULT current_setting('app.current_course', true)::uuid;`);
@@ -647,6 +703,7 @@ export async function initSchema() {
       'assignment_variants',
       'assignment_draws',
       'question_groups',
+      'topic_materials',
     ];
 
     for (const t of instructorScopedTables) {

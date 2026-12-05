@@ -11,7 +11,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import InstructorSubmissionPlayer from '@/features/instructor/InstructorSubmissionPlayer';
-import { m as ru, statusLabel, formatDateTimeDDMMYYYYHHmm } from '@/i18n';
+import { m as ru, statusLabel, formatDateTimeDDMMYYYYHHmm, uiError } from '@/i18n';
+import { parseLocaleNumber } from '@/lib/localeNumber';
 
 interface ReviewReq { id: string; assignmentId: string; questionId: string; submissionId: string; student: string; comment: string; status: string; createdAt: string; updatedAt: string; instructorReply?: string | null; replyAt?: string | null; }
 interface AssignmentLite { id: string; title: string; }
@@ -38,6 +39,9 @@ export default function InstructorReviewRequests() {
     const [manualFeedback, setManualFeedback] = useState<string>('');
     const [savingManual, setSavingManual] = useState(false);
     const [saveSuccess, setSaveSuccess] = useState(false);
+    const [manualError, setManualError] = useState('');
+    const [playerKey, setPlayerKey] = useState(0);
+    const [groups, setGroups] = useState<Record<string, string>>({});
     // polling refs
     const msgPollRef = useRef<any>(null);
     const listPollRef = useRef<any>(null);
@@ -45,9 +49,10 @@ export default function InstructorReviewRequests() {
     async function load() {
         setLoading(true);
         try {
-            const [aRes, rRes] = await Promise.all([
+            const [aRes, rRes, rosterRes] = await Promise.all([
                 authFetch('/api/assignments?include=questions'),
-                authFetch('/api/review-requests')
+                authFetch('/api/review-requests'),
+                authFetch('/api/roster')
             ]);
             let aData: any[] = []; if (aRes.ok) aData = await aRes.json();
             let rData: any[] = []; if (rRes.ok) rData = await rRes.json();
@@ -55,6 +60,20 @@ export default function InstructorReviewRequests() {
             const qs: QuestionLite[] = aData.flatMap(a => (a.questions || []).map((q: any) => ({ id: q.id, title: q.title, assignmentId: a.id })));
             setAssignments(as); setQuestions(qs);
             setRequests(rData || []);
+            if (rosterRes.ok) {
+                const roster = await rosterRes.json();
+                const map: Record<string, string> = {};
+                if (Array.isArray(roster)) {
+                    for (const row of roster) {
+                        const group = String(row.groupNumber || '').trim() || '—';
+                        for (const key of [row.personalNumber, row.name, row.id, [row.lastName, row.firstName, row.patronymic].filter(Boolean).join(' ')]) {
+                            const text = String(key || '').trim().toLowerCase();
+                            if (text) map[text] = group;
+                        }
+                    }
+                }
+                setGroups(map);
+            }
         } finally { setLoading(false); }
     }
     useEffect(() => { load(); }, []);
@@ -103,7 +122,12 @@ export default function InstructorReviewRequests() {
         if (!activeRequest || !activeSubmission) return;
         const q = (activeSubmission.questions || []).find((q: any) => q.questionId === activeRequest.questionId);
         if (!q?.id) return;
-        const gradeNum = manualGrade.trim() === '' ? null : Number(manualGrade);
+        const entered = parseLocaleNumber(manualGrade);
+        const maxPoints = Number(q.maxPoints || q.pointsOverride || 0);
+        if (!Number.isFinite(entered) || entered < 0) { setManualError(ru.reviews.badGrade); return; }
+        const gradeNum = maxPoints > 0 ? Math.min(1, entered / maxPoints) : (entered <= 1 ? entered : NaN);
+        if (!Number.isFinite(gradeNum)) { setManualError(ru.reviews.badGrade); return; }
+        setManualError('');
         setSavingManual(true);
         try {
             const res = await authFetch('/api/question-submissions', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: q.id, grade: gradeNum, feedback: manualFeedback.split(/\n+/).map(f => f.trim()).filter(Boolean), status: 'Manual', incrementAttempt: true }) });
@@ -119,6 +143,7 @@ export default function InstructorReviewRequests() {
                 // keep grade to maybe apply again
                 // Show success feedback and temporarily disable button
                 setSaveSuccess(true);
+                setPlayerKey((n) => n + 1);
                 setTimeout(() => setSaveSuccess(false), 2500);
             }
         } finally { setSavingManual(false); }
@@ -164,6 +189,13 @@ export default function InstructorReviewRequests() {
         ));
     }, [requests, filterAssignment, filterStatus, search]);
 
+    const groupedRequests = useMemo(() => {
+        return [...filtered].sort((a, b) => {
+            const ga = groups[a.student.trim().toLowerCase()] || '—';
+            const gb = groups[b.student.trim().toLowerCase()] || '—';
+            return ga.localeCompare(gb, 'ru') || a.createdAt.localeCompare(b.createdAt);
+        });
+    }, [filtered, groups]);
     const assignmentTitle = (id: string) => assignments.find(a => a.id === id)?.title || '—';
     const questionTitle = (id: string) => questions.find(q => q.id === id)?.title || '—';
 
@@ -202,8 +234,13 @@ export default function InstructorReviewRequests() {
                 )}
                 {!activeRequest && (
                     <Box sx={{ display: 'grid', gap: 1 }}>
-                        {filtered.map(r => (
-                            <Card key={r.id} variant='outlined' sx={{ p: 1.25, display: 'grid', gap: .5 }}>
+                        {groupedRequests.map((r, index) => {
+                            const group = groups[r.student.trim().toLowerCase()] || '—';
+                            const prev = index > 0 ? (groups[groupedRequests[index - 1].student.trim().toLowerCase()] || '—') : '';
+                            return (
+                            <Box key={r.id} sx={{ display: 'grid', gap: .5 }}>
+                            {group !== prev && <Typography variant='subtitle2'>{ru.reviews.group(group)}</Typography>}
+                            <Card variant='outlined' sx={{ p: 1.25, display: 'grid', gap: .5 }}>
                                 <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
                                     <Typography variant='subtitle2' sx={{ fontWeight: 600, whiteSpace: 'normal' }}>{assignmentTitle(r.assignmentId)}</Typography>
                                     <Chip size='small' color={r.status === 'Pending' ? 'warning' : r.status === 'Resolved' ? 'success' : 'default'} label={statusLabel(r.status)} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />
@@ -219,7 +256,9 @@ export default function InstructorReviewRequests() {
                                     </Tooltip>
                                 </Box>
                             </Card>
-                        ))}
+                            </Box>
+                            );
+                        })}
                         {!filtered.length && !loading && (
                             <Typography variant='body2' color='text.secondary'>{ru.reviews.none}</Typography>
                         )}
@@ -261,6 +300,7 @@ export default function InstructorReviewRequests() {
                         {fetchingSubmission && <Typography variant='body2' color='text.secondary'>{ru.reviews.loadingSubmission}</Typography>}
                         {activeSubmission && (
                             <InstructorSubmissionPlayer
+                                key={playerKey}
                                 assignmentId={activeRequest.assignmentId}
                                 submission={activeSubmission}
                                 initialQuestionId={activeRequest.questionId}
@@ -282,6 +322,7 @@ export default function InstructorReviewRequests() {
                                     {saveSuccess && (
                                         <Typography variant='caption' color='success.main' sx={{ whiteSpace: 'normal' }}>{ru.reviews.savedNote}</Typography>
                                     )}
+                                    {!!manualError && <Typography variant='caption' color='error'>{manualError}</Typography>}
                                 </Box>
                             </Card>
                         )}

@@ -52,7 +52,7 @@ The built-in Keycloak login theme already contains Russian strings, so no custom
 
 This export is applied only when Keycloak’s database is initialized. An existing realm is not updated by pulling this file. To turn Russian on for a realm that is already running, open the admin console → Realm settings → Localization, enable internationalization, add `ru` and `en`, and set the default locale to `ru`. Recreating the Keycloak volume also picks up the export, and it deletes realm users. Client secrets and admin passwords are unchanged.
 
-Keycloak account emails follow the realm locale. Student invite links are printed from the app. The academy install does not send them by email.
+Keycloak account text follows the realm locale. Student invite links are printed from the app. The academy install does not send them.
 
 ## Production notes
 

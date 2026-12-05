@@ -75,6 +75,9 @@ export default function AssignmentQuestionManager() {
     const [attemptsAllowed, setAttemptsAllowed] = useState<number>(3);
     const [timeLimitMinutes, setTimeLimitMinutes] = useState<number>(10);
     const [published, setPublished] = useState(false);
+    const [mode, setMode] = useState<'practice' | 'control'>('control');
+    const [audience, setAudience] = useState('');
+    const [closed, setClosed] = useState(false);
     const [drawEnabled, setDrawEnabled] = useState(false);
     const [copyCourseId, setCopyCourseId] = useState('');
     const [courses, setCourses] = useState<Array<{ id: string; name: string }>>([]);
@@ -107,9 +110,12 @@ export default function AssignmentQuestionManager() {
             points: Number(points) || 0,
             due: due || '',
             tags: tags.split(',').map(t => t.trim()).filter(Boolean),
-            attemptsAllowed: Number.isFinite(Number(attemptsAllowed)) ? Math.max(0, Math.floor(Number(attemptsAllowed))) : 3,
+            attemptsAllowed: mode === 'practice' ? 0 : (Number.isFinite(Number(attemptsAllowed)) ? Math.max(0, Math.floor(Number(attemptsAllowed))) : 3),
             timeLimitMinutes: Math.max(1, Math.floor(Number(timeLimitMinutes) || 10)),
             published,
+            mode,
+            audienceGroups: audience.split(/[,;]+/).map((item) => item.trim()).filter(Boolean),
+            closed,
         };
         if (!payload.title) { setError(ru.assignments.titleRequired); setCreating(false); return; }
         try {
@@ -136,6 +142,9 @@ export default function AssignmentQuestionManager() {
         setAttemptsAllowed(3);
         setTimeLimitMinutes(10);
         setPublished(false);
+        setMode('control');
+        setAudience('');
+        setClosed(false);
         setError(null);
         setSelectedId(null);
         setView('editor');
@@ -150,6 +159,9 @@ export default function AssignmentQuestionManager() {
         setAttemptsAllowed((a as any).attemptsAllowed ?? 3);
         setTimeLimitMinutes((a as any).timeLimitMinutes ?? 10);
         setPublished(!!(a as any).published);
+        setMode((a as { mode?: string }).mode === 'practice' ? 'practice' : 'control');
+        setAudience(((a as { audienceGroups?: string[] }).audienceGroups || []).join(', '));
+        setClosed(!!(a as { closed?: boolean }).closed);
         setDrawEnabled(Number((a as { drawCount?: number | null }).drawCount) > 0);
         setError(null);
         setSelectedId(null);
@@ -169,9 +181,12 @@ export default function AssignmentQuestionManager() {
                     due: due || '',
                     difficulty: difficulty || 'Beginner',
                     tags: tags.split(',').map(t => t.trim()).filter(Boolean),
-                    attemptsAllowed: Number.isFinite(Number(attemptsAllowed)) ? Math.max(0, Math.floor(Number(attemptsAllowed))) : 3,
+                    attemptsAllowed: mode === 'practice' ? 0 : (Number.isFinite(Number(attemptsAllowed)) ? Math.max(0, Math.floor(Number(attemptsAllowed))) : 3),
                     timeLimitMinutes: Math.max(1, Math.floor(Number(timeLimitMinutes) || 10)),
                     published,
+                    mode,
+                    audienceGroups: audience.split(/[,;]+/).map((item) => item.trim()).filter(Boolean),
+                    closed,
                     drawCount: drawEnabled ? 5 : null,
                 })
             });
@@ -305,8 +320,18 @@ export default function AssignmentQuestionManager() {
                             <TextField label={ru.assignments.tags} value={tags} onChange={e => setTags(e.target.value)} variant='outlined' size='small' />
                             <TextField label={ru.assignments.attemptsAllowed} type='number' value={attemptsAllowed} onChange={e => setAttemptsAllowed(Math.max(0, Math.floor(Number(e.target.value) || 0)))} variant='outlined' size='small' disabled={attemptsAllowed <= 0} inputProps={{ min: 0, step: 1 }} helperText={ru.assignments.attemptsHelp} />
                             <FormControlLabel control={<Switch checked={attemptsAllowed <= 0} onChange={(_, v) => setAttemptsAllowed(v ? 0 : 1)} size='small' />} label={ru.assignments.unlimited} sx={{ alignSelf: 'center' }} />
-                            <TextField label={ru.assignments.timeLimit} type='number' value={timeLimitMinutes} onChange={e => setTimeLimitMinutes(Math.max(1, Math.floor(Number(e.target.value) || 1)))} variant='outlined' size='small' inputProps={{ min: 1, step: 1 }} />
+                            <TextField label={ru.assignments.timeLimit} type='number' value={timeLimitMinutes} onChange={e => setTimeLimitMinutes(Math.max(1, Math.floor(Number(e.target.value) || 1)))} variant='outlined' size='small' inputProps={{ min: 1, step: 1 }} disabled={mode === 'practice'} />
+                            <TextField label={ru.modes.practice + ' / ' + ru.modes.control} value={mode} onChange={e => setMode(e.target.value === 'practice' ? 'practice' : 'control')} select size='small'>
+                                <MenuItem value='control'>{ru.modes.control}</MenuItem>
+                                <MenuItem value='practice'>{ru.modes.practice}</MenuItem>
+                            </TextField>
+                            <TextField label={ru.modes.groups} value={audience} onChange={e => setAudience(e.target.value)} size='small' helperText={ru.modes.groupsHelp} />
                         </Box>
+                        <FormControlLabel
+                            control={<Switch checked={closed} onChange={(_, v) => setClosed(v)} size='small' />}
+                            label={ru.modes.closed}
+                            sx={{ mt: 1, display: 'block' }}
+                        />
                         <FormControlLabel
                             control={<Switch checked={published} onChange={(_, v) => setPublished(v)} size='small' />}
                             label={statusLabel(published ? 'Published' : 'Draft')}

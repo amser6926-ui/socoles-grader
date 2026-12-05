@@ -7,7 +7,7 @@ export function extractSchema(sql: string): TableSchema[] {
             .replace(/--.*$/gm, '')
             .replace(/\/\*[\s\S]*?\*\//g, '');
         const out: TableSchema[] = [];
-        const re = /create\s+table\s+(["`\[]?[\w.]+["`\]]?)\s*\(([^;]*)\)/gi;
+        const re = /create\s+(?:temp(?:orary)?\s+)?table\s+(?:if\s+not\s+exists\s+)?([^\s(]+)\s*\(([^;]*)\)/gi;
         let m: RegExpExecArray | null;
         while ((m = re.exec(cleaned)) !== null) {
             const rawName = (m[1] || '').trim();

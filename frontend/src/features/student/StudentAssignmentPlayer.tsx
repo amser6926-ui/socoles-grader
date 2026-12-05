@@ -8,6 +8,7 @@ import PromptWithHint from '@/components/PromptWithHint';
 import { ColumnSpecView } from '@/components/ColumnSpecTable';
 import { cleanColumnSpec } from '@/lib/columnSpec';
 import SchemaPreview from '@/components/SchemaPreview';
+import ResultPanes from '@/components/ResultPanes';
 import RubricBars from '@/components/RubricBars';
 import FeedbackList from '@/components/FeedbackList';
 import GradeDisplay from '@/components/GradeDisplay';
@@ -44,7 +45,8 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     const [feedback, setFeedback] = useState<string[]>([]);
     const [rubric, setRubric] = useState<Rubric>({ syntax: 0, semantics: 0, results: 0 });
     const [tab, setTab] = useState(1); // 0 schema,1 editor
-    const [questionDetail, setQuestionDetail] = useState<Partial<{ prompt: string; hints?: string; columnSpec?: unknown; modelQueries?: string[]; modelSql?: string; initSql?: string; useDefaultGrading?: boolean; gradingOptions?: any }> | null>(null);
+    const [questionDetail, setQuestionDetail] = useState<Partial<{ prompt: string; hints?: string; columnSpec?: unknown; modelQueries?: string[]; modelSql?: string; initSql?: string; schema?: { name: string; columns: { name: string; pk: boolean }[] }[]; useDefaultGrading?: boolean; gradingOptions?: any }> | null>(null);
+    const [liveResult, setLiveResult] = useState<{ studentOutput?: string[][]; modelOutput?: string[][]; studentType?: string; modelType?: string } | null>(null);
     const [qLoading, setQLoading] = useState(false);
     const { user, authFetch } = useAuth();
     const [submitting, setSubmitting] = useState(false);
@@ -136,7 +138,8 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     const [showHint, setShowHint] = useState(false);
 
     const attemptsAllowed = (assignment as any)?.attemptsAllowed ?? 3;
-    const unlimitedAttempts = isUnlimitedAttempts(Number(attemptsAllowed));
+    const practiceMode = (assignment as { mode?: string } | null)?.mode === 'practice';
+    const unlimitedAttempts = practiceMode || isUnlimitedAttempts(Number(attemptsAllowed));
     const attemptsUsed = currentQuestion ? (attemptMap[currentQuestion.id] || 0) : 0;
     const attemptsLeft = unlimitedAttempts ? null : Math.max(0, (Number(attemptsAllowed) || 0) - attemptsUsed);
     // enable submit only on last question
@@ -332,11 +335,11 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     }, [currentQuestion?.id, questionDrafts]);
 
     // Persist (create/upsert) a question submission
-    async function persistQuestionSubmission(opts: { question: LinkedQuestion; sqlText: string; gradeVal: number | null; feedbackVals: string[]; rubricVal: Rubric; status?: string; incrementAttempt?: boolean }) {
+    async function persistQuestionSubmission(opts: { question: LinkedQuestion; sqlText: string; gradeVal: number | null; feedbackVals: string[]; rubricVal: Rubric; status?: string; incrementAttempt?: boolean; resultView?: unknown }) {
         if (previewMode) return; // skip persistence in preview
         if (isLocked) return;
         if (!submission || !assignment || !user) return; // nothing to do yet
-        const { question, sqlText, gradeVal, feedbackVals, rubricVal, status, incrementAttempt } = opts;
+        const { question, sqlText, gradeVal, feedbackVals, rubricVal, status, incrementAttempt, resultView } = opts;
         try {
             const resp = await authFetch('/api/question-submissions', {
                 method: 'POST',
@@ -351,7 +354,8 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                     status: status || (gradeVal != null ? 'Auto-graded' : 'Draft'),
                     rubric: gradeVal != null ? rubricVal : null,
                     feedback: feedbackVals,
-                    incrementAttempt: !!incrementAttempt
+                    incrementAttempt: !!incrementAttempt,
+                    resultView: resultView || null
                 })
             });
             if (resp.ok) {
@@ -430,6 +434,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
         try {
             let gradeResult: { grade: number | null; feedback: string[]; rubric: Rubric } | null = null;
             let succeeded = false;
+            let resultView: unknown = null;
             const fetchWithTimeout = async (url: string, options: RequestInit, timeoutMs: number) => {
                 const controller = new AbortController();
                 const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -443,7 +448,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ questionId: currentQuestion.id, sql, attempt }),
                 }, 20000);
-                const data = await resp.json().catch(() => null) as { grade?: unknown; feedback?: unknown; rubric?: { syntax?: unknown; semantics?: unknown; results?: unknown }; error?: unknown } | null;
+                const data = await resp.json().catch(() => null) as { grade?: unknown; feedback?: unknown; rubric?: { syntax?: unknown; semantics?: unknown; results?: unknown }; error?: unknown; resultView?: { studentOutput?: string[][]; modelOutput?: string[][]; studentType?: string; modelType?: string } } | null;
                 if (!resp.ok) {
                     const msg = data && typeof data.error === 'string' && data.error.trim() ? data.error.trim() : `Grader error (${resp.status})`;
                     gradeResult = { grade: null, feedback: [msg], rubric: absentRubric };
@@ -467,6 +472,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                     if (Number.isFinite(g)) {
                         gradeResult = { grade: g, feedback: fb, rubric: rb };
                         succeeded = true;
+                        if (data?.resultView) { resultView = data.resultView; setLiveResult(data.resultView); }
                     } else {
                         gradeResult = { grade: null, feedback: fb.length ? fb : ['The grader returned no score.'], rubric: absentRubric };
                     }
@@ -491,6 +497,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                     rubricVal: finalResult.rubric,
                     status: 'Auto-graded',
                     incrementAttempt: succeeded,
+                    resultView,
                 });
                 if (succeeded) await loadHistoryFor(currentQuestion.id);
             }
@@ -772,7 +779,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     }
 
     useEffect(() => {
-        if (previewMode || isLocked || submitted) return;
+        if (previewMode || isLocked || submitted || (assignment as { mode?: string } | null)?.mode === 'practice') return;
         const startedAt = (submission as { startedAt?: string } | null)?.startedAt;
         if (!startedAt || !assignment) return;
         const limitMs = Math.max(1, Number((assignment as { timeLimitMinutes?: number }).timeLimitMinutes) || 10) * 60_000;
@@ -906,7 +913,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                     {tab === 0 && (
                         <Box sx={{ color: 'text.secondary', fontSize: 14 }}>
                             <p style={{ margin: 0 }}>{ru.common.schema}</p>
-                            <SchemaPreview sql={String(questionDetail?.initSql || '')} />
+                            <SchemaPreview tables={questionDetail?.schema} sql={String(questionDetail?.initSql || '')} />
                         </Box>
                     )}
                     {tab === 1 && (
@@ -947,6 +954,15 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                                 {attemptGate === 'closed' && <Typography variant='caption' color='error' sx={{ display: 'block', mb: .5 }}>{ru.player.locked}</Typography>}
                                 {!!submitMsg && <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: .5 }}>{submitMsg}</Typography>}
                                 <GradeDisplay grade={shownPoints} denom={attemptCap || null} label={ru.player.pointScore} />
+                            {practiceMode && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .5 }}>{ru.playerExtra.practice}</Typography>}
+                            <Box sx={{ mt: 1 }}>
+                                <ResultPanes
+                                    studentRows={(selectedAttempt as { resultView?: { studentOutput?: string[][] } } | null)?.resultView?.studentOutput || liveResult?.studentOutput}
+                                    modelRows={(selectedAttempt as { resultView?: { modelOutput?: string[][] } } | null)?.resultView?.modelOutput || liveResult?.modelOutput}
+                                    studentType={(selectedAttempt as { resultView?: { studentType?: string } } | null)?.resultView?.studentType || liveResult?.studentType}
+                                    modelType={(selectedAttempt as { resultView?: { modelType?: string } } | null)?.resultView?.modelType || liveResult?.modelType}
+                                />
+                            </Box>
                             </Box>
                             <Divider sx={{ my: 1.5 }} />
                             <RubricBars rubric={rubric} />

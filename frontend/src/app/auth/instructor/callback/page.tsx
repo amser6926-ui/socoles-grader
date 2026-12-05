@@ -28,7 +28,7 @@ export default function InstructorCallback() {
                 const { token, instructor } = data;
                 if (!token || !instructor?.id) throw new Error(uiError('Invalid session', m.errors.generic));
                 localStorage.setItem('sqlgrader.instructor', JSON.stringify({ token, email: instructor.email, id: instructor.id, name: instructor.name }));
-                setUser({ name: instructor.email, role: 'instructor', token, instructorId: instructor.id });
+                setUser({ name: instructor.name || instructor.email, role: 'instructor', token, instructorId: instructor.id });
                 router.replace('/');
             } catch (e: any) {
                 setError(uiError(e, m.errors.generic));

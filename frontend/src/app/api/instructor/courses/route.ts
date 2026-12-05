@@ -26,10 +26,13 @@ export async function GET(req: NextRequest) {
         const result = await withInstructorContext(instructorId, async () => {
             const { rows: courses } = await query<any>(
                 `SELECT c.id, c.name, c.enrollment_code as "enrollmentCode", c.attempts, c.late_penalty as "latePenalty", c.pass_threshold as "passThreshold", c.grading_defaults as "gradingDefaults",
-                (SELECT default_course_id FROM instructor_settings WHERE instructor_id=current_setting('app.current_instructor', true)::uuid LIMIT 1) as "defaultCourseId"
+                (c.owner_id <> $1) as shared,
+                (SELECT default_course_id FROM instructor_settings WHERE instructor_id=$1 LIMIT 1) as "defaultCourseId"
          FROM courses c
-         WHERE c.owner_id = current_setting('app.current_instructor', true)::uuid
-         ORDER BY c.created_at ASC`
+         WHERE c.owner_id = $1
+            OR EXISTS (SELECT 1 FROM course_instructors ci WHERE ci.course_id = c.id AND ci.instructor_id = $1)
+         ORDER BY c.created_at ASC`,
+                [instructorId]
             );
             const defaultCourseId = courses[0]?.defaultCourseId || null;
             const cleaned = courses.map((c: any) => ({
@@ -40,6 +43,7 @@ export async function GET(req: NextRequest) {
                 latePenalty: c.latePenalty,
                 passThreshold: c.passThreshold,
                 gradingDefaults: c.gradingDefaults,
+                shared: !!c.shared,
                 isDefault: defaultCourseId ? c.id === defaultCourseId : false
             }));
             return { courses: cleaned, defaultCourseId };
@@ -122,7 +126,7 @@ export async function PATCH(req: NextRequest) {
 
             await query(
                 `INSERT INTO instructor_settings (instructor_id, default_course_id)
-         VALUES (current_setting('app.current_instructor', true)::uuid, $1)
+         VALUES (COALESCE(NULLIF(current_setting('app.actor_id', true), ''), current_setting('app.current_instructor', true))::uuid, $1)
          ON CONFLICT (instructor_id) DO UPDATE SET default_course_id=$1`,
                 [courseId]
             );

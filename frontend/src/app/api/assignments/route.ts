@@ -33,16 +33,26 @@ export async function GET(req: Request) {
             }
         }
         if (!rosterActive) return NextResponse.json({ error: 'access revoked' }, { status: 403 });
-        const baseSql = `SELECT a.id, a.title, c.name as course, a.difficulty, a.points, a.due, a.tags, a.attempts_allowed as "attemptsAllowed", a.time_limit_minutes as "timeLimitMinutes", a.published, a.draw_count as "drawCount"
+        const baseSql = `SELECT a.id, a.title, c.name as course, a.difficulty, a.points, a.due, a.tags, a.attempts_allowed as "attemptsAllowed", a.time_limit_minutes as "timeLimitMinutes", a.published, a.draw_count as "drawCount", COALESCE(a.mode, 'control') as mode, COALESCE(a.audience_groups, '{}') as "audienceGroups", COALESCE(a.closed, false) as closed
                         FROM assignments a
                         JOIN courses c ON c.id = a.course_id
                         WHERE a.owner_id = current_setting('app.current_instructor')::uuid
                             AND a.course_id = current_setting('app.current_course', true)::uuid`;
         const sql = payload.role === 'student'
-            ? `${baseSql} AND a.published = true ORDER BY a.created_at DESC LIMIT 500`
+            ? `${baseSql} AND a.published = true AND COALESCE(a.closed, false) = false
+               AND (
+                 cardinality(COALESCE(a.audience_groups, '{}')) = 0
+                 OR EXISTS (
+                   SELECT 1 FROM roster r
+                    WHERE r.id = $1
+                      AND btrim(coalesce(r.group_number, '')) <> ''
+                      AND btrim(r.group_number) = ANY(a.audience_groups)
+                 )
+               )
+               ORDER BY a.created_at DESC LIMIT 500`
             : `${baseSql} ORDER BY a.created_at DESC LIMIT 500`;
         const { rows: assignments } = await withContext(() =>
-            query<Assignment>(sql)
+            query<Assignment>(sql, payload.role === 'student' ? [payload.sub] : undefined)
         );
         if (!includeQuestions) return NextResponse.json(assignments);
 
@@ -57,7 +67,16 @@ export async function GET(req: Request) {
                             AND aq.owner_id = current_setting('app.current_instructor')::uuid
                             AND aq.course_id = current_setting('app.current_course', true)::uuid
                             AND q.course_id = current_setting('app.current_course', true)::uuid
-            ORDER BY aq.position ASC, q.created_at DESC`, [ids]));
+                            AND ($2::boolean = false OR (
+                              COALESCE(q.closed, false) = false
+                              AND NOT EXISTS (
+                                SELECT 1 FROM question_groups g
+                                 WHERE g.owner_id = q.owner_id AND g.course_id = q.course_id
+                                   AND lower(g.name) = lower(coalesce(q.topic, ''))
+                                   AND g.closed
+                              )
+                            ))
+            ORDER BY aq.position ASC, q.created_at DESC`, [ids, payload.role === 'student']));
         const byAssign: Record<string, LinkRow[]> = {};
         for (const l of links) { (byAssign[l.assignmentId] ||= []).push(l); }
         const { rows: variantRows } = await withContext(() => query<{ assignmentId: string; id: string; label: string; title: string }>(
@@ -127,20 +146,23 @@ export async function POST(req: Request) {
         if (!payload) { console.error('[assignments.POST] invalid token'); return NextResponse.json({ error: 'invalid token' }, { status: 401 }); }
         const body: NewAssignmentPayload & { attemptsAllowed?: number } = await req.json();
         const { title, difficulty, points, due, tags, attemptsAllowed, timeLimitMinutes, published } = body;
+        const mode = body.mode === 'practice' ? 'practice' : 'control';
+        const audienceGroups = Array.isArray(body.audienceGroups) ? body.audienceGroups.map((item) => String(item).trim()).filter(Boolean) : [];
         if (!title) return NextResponse.json({ error: 'Title required' }, { status: 400 });
         const minAttempts = normalizeAttemptsAllowed(attemptsAllowed, 3);
         const minutes = Math.max(1, Math.floor(Number(timeLimitMinutes) || 10));
         const { rows } = await withInstructorContext(payload.sub, () => query<Assignment>(
             `WITH ins AS (
-                INSERT INTO assignments (title, difficulty, points, due, tags, attempts_allowed, time_limit_minutes, published, owner_id)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,current_setting('app.current_instructor')::uuid)
+                INSERT INTO assignments (title, difficulty, points, due, tags, attempts_allowed, time_limit_minutes, published, mode, audience_groups, owner_id)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,current_setting('app.current_instructor')::uuid)
                 RETURNING *
              )
              SELECT ins.id, ins.title, c.name as course, ins.difficulty, ins.points, ins.due, ins.tags,
-                    ins.attempts_allowed as "attemptsAllowed", ins.time_limit_minutes as "timeLimitMinutes", ins.published
+                    ins.attempts_allowed as "attemptsAllowed", ins.time_limit_minutes as "timeLimitMinutes", ins.published,
+                    ins.mode, ins.audience_groups as "audienceGroups", ins.closed
                FROM ins
                JOIN courses c ON c.id = ins.course_id`,
-            [title, difficulty || 'Beginner', points || 0, due || '', Array.isArray(tags) ? tags : [], minAttempts, minutes, published === true]
+            [title, difficulty || 'Beginner', points || 0, due || '', Array.isArray(tags) ? tags : [], minAttempts, minutes, published === true, mode, audienceGroups]
         ));
         return NextResponse.json(rows[0]);
     } catch (e) {
@@ -156,7 +178,7 @@ export async function PATCH(req: Request) {
         if (!token) { console.error('[assignments.PATCH] missing token'); return NextResponse.json({ error: 'unauthorized' }, { status: 401 }); }
         const payload = verifyJwt(token);
         if (!payload) { console.error('[assignments.PATCH] invalid token'); return NextResponse.json({ error: 'invalid token' }, { status: 401 }); }
-        const body: Partial<AssignmentPatch> & { drawCount?: number | null } = await req.json();
+        const body: Partial<AssignmentPatch> & { drawCount?: number | null; mode?: string; audienceGroups?: string[]; closed?: boolean } = await req.json();
         const { id, title, difficulty, points, due, tags, attemptsAllowed, timeLimitMinutes, published } = body || {};
         if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
         const nextTitle = title === undefined ? null : title;
@@ -173,6 +195,11 @@ export async function PATCH(req: Request) {
             : Math.max(1, Math.floor(Number(timeLimitMinutes) || 10));
         const hasDraw = !!body && Object.prototype.hasOwnProperty.call(body, 'drawCount');
         const nextDraw = !hasDraw || body.drawCount == null ? null : Math.max(1, Math.floor(Number(body.drawCount)));
+        const hasMode = !!body && Object.prototype.hasOwnProperty.call(body, 'mode');
+        const nextMode = body.mode === 'practice' ? 'practice' : 'control';
+        const hasAudience = !!body && Object.prototype.hasOwnProperty.call(body, 'audienceGroups');
+        const nextAudience = Array.isArray(body.audienceGroups) ? body.audienceGroups.map((item) => String(item).trim()).filter(Boolean) : [];
+        const hasClosed = !!body && Object.prototype.hasOwnProperty.call(body, 'closed');
         const { rows } = await withInstructorContext(payload.sub, () => query<Assignment>(
             `WITH upd AS (
                 UPDATE assignments SET
@@ -184,17 +211,21 @@ export async function PATCH(req: Request) {
                     attempts_allowed=COALESCE($7, attempts_allowed),
                     time_limit_minutes=COALESCE($8, time_limit_minutes),
                     published=COALESCE($9, published),
-                    draw_count=CASE WHEN $10::boolean THEN $11::int ELSE draw_count END
+                    draw_count=CASE WHEN $10::boolean THEN $11::int ELSE draw_count END,
+                    mode=CASE WHEN $12::boolean THEN $13 ELSE mode END,
+                    audience_groups=CASE WHEN $14::boolean THEN $15::text[] ELSE audience_groups END,
+                    closed=CASE WHEN $16::boolean THEN $17 ELSE closed END
                 WHERE id=$1
                   AND owner_id = current_setting('app.current_instructor')::uuid
                   AND course_id = current_setting('app.current_course', true)::uuid
                 RETURNING *
              )
              SELECT upd.id, upd.title, c.name as course, upd.difficulty, upd.points, upd.due, upd.tags,
-                    upd.attempts_allowed as "attemptsAllowed", upd.time_limit_minutes as "timeLimitMinutes", upd.published, upd.draw_count as "drawCount"
+                    upd.attempts_allowed as "attemptsAllowed", upd.time_limit_minutes as "timeLimitMinutes", upd.published, upd.draw_count as "drawCount",
+                    upd.mode, upd.audience_groups as "audienceGroups", upd.closed
                FROM upd
                JOIN courses c ON c.id = upd.course_id`,
-            [id, nextTitle, nextDifficulty, nextPoints, nextDue, nextTags, nextAttemptsAllowed, nextMinutes, nextPublished, hasDraw, nextDraw]
+            [id, nextTitle, nextDifficulty, nextPoints, nextDue, nextTags, nextAttemptsAllowed, nextMinutes, nextPublished, hasDraw, nextDraw, hasMode, nextMode, hasAudience, nextAudience, hasClosed, body.closed === true]
         ));
         if (!rows.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
         return NextResponse.json(rows[0]);

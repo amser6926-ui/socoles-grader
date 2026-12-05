@@ -22,8 +22,8 @@ export async function GET(req: NextRequest) {
         const payload = token ? verifyJwt(token) : null;
         if (!payload || payload.role === 'student') return NextResponse.json({ error: 'forbidden' }, { status: 403 });
         const run = context(payload);
-        const { rows } = await run(() => query<{ id: string; name: string }>(
-            `SELECT id, name FROM question_groups
+        const { rows } = await run(() => query<{ id: string; name: string; closed: boolean }>(
+            `SELECT id, name, COALESCE(closed, false) as closed FROM question_groups
               WHERE owner_id = current_setting('app.current_instructor')::uuid
                 AND course_id IS NOT DISTINCT FROM NULLIF(current_setting('app.current_course', true), '')::uuid
               ORDER BY name ASC`
@@ -77,6 +77,30 @@ export async function PATCH(req: NextRequest) {
         const body = await req.json().catch(() => ({}));
         const from = normalizeTopic((body as { from?: unknown }).from);
         const to = normalizeTopic((body as { to?: unknown }).to);
+        const named = normalizeTopic((body as { name?: unknown }).name);
+        if (typeof (body as { closed?: unknown }).closed === 'boolean' && named) {
+            const closed = (body as { closed: boolean }).closed;
+            const run = context(payload);
+            const row = await run(async () => {
+                const updated = await query<{ id: string; name: string; closed: boolean }>(
+                    `UPDATE question_groups SET closed=$2
+                      WHERE lower(name)=lower($1)
+                        AND owner_id = current_setting('app.current_instructor')::uuid
+                        AND course_id IS NOT DISTINCT FROM NULLIF(current_setting('app.current_course', true), '')::uuid
+                      RETURNING id, name, closed`,
+                    [named, closed]
+                );
+                if (updated.rows[0]) return updated.rows[0];
+                const inserted = await query<{ id: string; name: string; closed: boolean }>(
+                    `INSERT INTO question_groups (name, closed, owner_id)
+                     VALUES ($1, $2, current_setting('app.current_instructor')::uuid)
+                     RETURNING id, name, closed`,
+                    [named, closed]
+                );
+                return inserted.rows[0];
+            });
+            return NextResponse.json(row);
+        }
         if (!from || !to) return NextResponse.json({ error: 'name required' }, { status: 400 });
         const run = context(payload);
         const row = await run(async () => {

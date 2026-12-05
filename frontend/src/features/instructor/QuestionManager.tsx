@@ -68,7 +68,7 @@ import type { ColumnSpec } from '@/lib/columnSpec';
 import { cleanColumnSpec } from '@/lib/columnSpec';
 
 /** Bank table moved above component to avoid any transient name resolution issues */
-function BankTable({ rows = [] as Question[], groups = [] as string[], loading, onEdit, selectedId, onSelect, onAssign, onDelete, onRename }: { rows?: Question[]; groups?: string[]; loading: boolean; onEdit: (id: string) => void; selectedId?: string | null; onSelect?: (id: string) => void; onAssign?: (id: string) => void; onDelete?: (id: string) => void; onRename?: (from: string, to: string) => void }) {
+function BankTable({ rows = [] as Question[], groups = [] as string[], loading, onEdit, selectedId, onSelect, onAssign, onDelete, onRename, closedTopics, onToggleClosed }: { rows?: Question[]; groups?: string[]; loading: boolean; onEdit: (id: string) => void; selectedId?: string | null; onSelect?: (id: string) => void; onAssign?: (id: string) => void; onDelete?: (id: string) => void; onRename?: (from: string, to: string) => void; closedTopics?: Record<string, boolean>; onToggleClosed?: (topic: string, closed: boolean) => void }) {
     const safeRows = Array.isArray(rows) ? rows : [];
     const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
     const [menuRowId, setMenuRowId] = useState<string | null>(null);
@@ -86,6 +86,8 @@ function BankTable({ rows = [] as Question[], groups = [] as string[], loading, 
                 <TopicGroups
                     groups={groupQuestionsByTopic(safeRows, groups)}
                     onRename={onRename}
+                    closedTopics={closedTopics}
+                    onToggleClosed={onToggleClosed}
                     render={(items) => (
                         <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(2, 1fr)' } }}>
                 {(items as Question[]).map(q => (
@@ -184,6 +186,7 @@ export default function QuestionManager() {
     // data state
     const [questions, setQuestions] = useState<Question[]>([]);
     const [groups, setGroups] = useState<string[]>([]);
+    const [closedTopics, setClosedTopics] = useState<Record<string, boolean>>({});
     const [groupName, setGroupName] = useState('');
     const emptySpec: ColumnSpec = { tableName: '', columns: [] };
     const [columnSpec, setColumnSpec] = useState<ColumnSpec>(emptySpec);
@@ -397,7 +400,11 @@ export default function QuestionManager() {
             const gRes = await authFetch('/api/question-groups');
             if (gRes.ok) {
                 const rows = await gRes.json();
-                setGroups(Array.isArray(rows) ? rows.map((row: { name?: string }) => String(row.name || '')).filter(Boolean) : []);
+                const list = Array.isArray(rows) ? rows : [];
+                setGroups(list.map((row: { name?: string }) => String(row.name || '')).filter(Boolean));
+                const closed: Record<string, boolean> = {};
+                list.forEach((row: { name?: string; closed?: boolean }) => { if (row.name) closed[row.name] = !!row.closed; });
+                setClosedTopics(closed);
             }
         } catch (e: any) {
             setError(uiError(e, ru.errors.loadQuestions));
@@ -819,7 +826,10 @@ export default function QuestionManager() {
                                 });
                             }}>{ru.questions.addGroup}</Button>
                         </Box>
-                        <BankTable rows={questions} groups={groups} loading={loading} onEdit={loadQuestionDetail} selectedId={selectedId} onSelect={setSelectedId} onAssign={openAssignChooser} onDelete={deleteQuestion} onRename={(from, to) => {
+                        <BankTable rows={questions} groups={groups} closedTopics={closedTopics} onToggleClosed={(topic, next) => {
+                            setClosedTopics((map) => ({ ...map, [topic]: next }));
+                            void authFetch('/api/question-groups', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: topic, closed: next }) });
+                        }} loading={loading} onEdit={loadQuestionDetail} selectedId={selectedId} onSelect={setSelectedId} onAssign={openAssignChooser} onDelete={deleteQuestion} onRename={(from, to) => {
                             void authFetch('/api/question-groups', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }) }).then(async (res) => {
                                 if (!res.ok) return;
                                 setGroups((list) => [...new Set(list.map((item) => item === from ? to : item).concat(to))]);

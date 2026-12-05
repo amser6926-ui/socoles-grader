@@ -6,7 +6,8 @@ import MenuBookIcon from '@mui/icons-material/MenuBook';
 import DescriptionIcon from '@mui/icons-material/DescriptionOutlined';
 import GroupIcon from '@mui/icons-material/GroupOutlined';
 import AssignmentIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
-import CloudUploadIcon from '@mui/icons-material/CloudUploadOutlined';
+import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
+import InsightsIcon from '@mui/icons-material/InsightsOutlined';
 import SettingsIcon from '@mui/icons-material/SettingsOutlined';
 import RateReviewIcon from '@mui/icons-material/RateReviewOutlined';
 import StorageIcon from '@mui/icons-material/StorageOutlined';
@@ -36,6 +37,8 @@ export default function AppShell() {
                 { id: 's-dash', label: m.nav.dashboard, icon: DashboardIcon },
                 { id: 's-assignments', label: m.nav.assignments, icon: MenuBookIcon },
                 { id: 's-submissions', label: m.nav.submissions, icon: DescriptionIcon },
+                { id: 's-theory', label: m.nav.theory, icon: MenuBookOutlinedIcon },
+                { id: 's-stats', label: m.nav.stats, icon: InsightsIcon },
                 { id: 's-profile', label: m.nav.profile, icon: GroupIcon },
             ]
             : [],
@@ -58,7 +61,7 @@ export default function AppShell() {
                 { id: 'i-questions', label: m.nav.questions, icon: AssignmentIcon },
                 { id: 'i-assignments', label: m.nav.assignments, icon: MenuBookIcon },
                 { id: 'i-datasets', label: m.nav.datasets, icon: StorageIcon },
-                { id: 'i-batch', label: m.nav.batch, icon: CloudUploadIcon },
+                { id: 'i-theory', label: m.nav.theory, icon: MenuBookOutlinedIcon },
                 { id: 'i-submissions', label: m.nav.submissions, icon: DescriptionIcon },
                 { id: 'i-reviews', label: m.nav.reviews, icon: RateReviewIcon },
                 { id: 'i-class', label: m.nav.class, icon: GroupIcon },

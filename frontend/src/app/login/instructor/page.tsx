@@ -152,7 +152,7 @@ function InstructorLoginPageInner() {
                                             const { token, instructor } = await ex.json();
                                             if (!token || !instructor?.id) throw new Error(uiError('Provisioned, but invalid session exchange result', m.errors.generic));
                                             try { localStorage.setItem('sqlgrader.instructor', JSON.stringify({ token, email: instructor.email, id: instructor.id, name: instructor.name })); } catch { }
-                                            setUser({ name: instructor.email, role: 'instructor', token, instructorId: instructor.id });
+                                            setUser({ name: instructor.name || instructor.email, role: 'instructor', token, instructorId: instructor.id });
                                             setShowProvision(false);
                                             router.replace('/');
                                         } catch (e: any) {

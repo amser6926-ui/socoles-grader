@@ -2,7 +2,7 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import type { ElementType } from 'react';
 import {
-    Box, Card, CardHeader, CardContent, CardActions, Typography, Chip, Button, Divider
+    Box, Card, CardHeader, CardContent, CardActions, Typography, Chip, Button, Divider, Dialog, DialogTitle, DialogContent, DialogActions
 } from '@mui/material';
 import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedIn';
 import TimerIcon from '@mui/icons-material/Timer';
@@ -14,8 +14,9 @@ import { alpha } from '@mui/material/styles';
 import type { Theme } from '@mui/material/styles';
 import EditorDialog from './EditorDialog';
 import StudentSubmissions from './StudentSubmissions';
-import FeedbackSurveyDialog from './FeedbackSurveyDialog';
 import StudentProfile from './StudentProfile';
+import MaterialsView from './MaterialsView';
+import StatsView from './StatsView';
 import StudentAssignmentPlayer from './StudentAssignmentPlayer';
 import StudentSubmissionReview from './StudentSubmissionReview';
 import { difficultyLabel, formatDue, m, ruWord } from '@/i18n';
@@ -159,9 +160,7 @@ export default function StudentArea({ active }: { active: string }) {
     const [loading, setLoading] = useState(false);
     const [playerAssignmentId, setPlayerAssignmentId] = useState<string | null>(null);
     const [reviewMode, setReviewMode] = useState(false); // true when viewing a finished submission
-    const [surveyOpen, setSurveyOpen] = useState(false);
-    const [surveyAssignmentId, setSurveyAssignmentId] = useState<string | null>(null);
-    const [surveyedAssignments, setSurveyedAssignments] = useState<Set<string>>(new Set());
+    const [switchTo, setSwitchTo] = useState<string | null>(null);
     const { user, authFetch } = useAuth();
 
     // Centralized data loader with simple throttling
@@ -175,22 +174,14 @@ export default function StudentArea({ active }: { active: string }) {
         loadingRef.current = true;
         setLoading(true);
         try {
-            const [aRes, sRes, fRes] = await Promise.all([
+            const [aRes, sRes] = await Promise.all([
                 authFetch('/api/assignments?include=questions'),
                 authFetch('/api/submissions?scope=mine'),
-                authFetch('/api/feedback')
             ]);
             const aData = aRes.ok ? await aRes.json() : [];
             const sData = sRes.ok ? await sRes.json() : [];
-            let fData: any[] = [];
-            try { fData = fRes.ok ? await fRes.json() : []; } catch { /* ignore */ }
             setAssignments(Array.isArray(aData) ? aData : []);
             setSubmissions(Array.isArray(sData) ? sData : []);
-            if (Array.isArray(fData)) {
-                const set = new Set<string>();
-                fData.forEach((r: any) => { if (r.assignmentId) set.add(r.assignmentId); });
-                setSurveyedAssignments(set);
-            }
         } catch { /* ignore for now */ }
         finally {
             setLoading(false);
@@ -253,70 +244,6 @@ export default function StudentArea({ active }: { active: string }) {
         return { finished, inProgress, overdue, pending, finishedTitles, inProgressTitles };
     }, [assignments, attemptState]);
 
-    // Track which assignments are fully attempted (each question has at least one submission by student)
-    const fullyAttempted = useMemo(() => {
-        const map = new Set<string>();
-        assignments.forEach(a => {
-            if (!a.questions || !a.questions.length) return; // no questions -> skip gating
-            const needed = a.questions.length;
-            let covered = 0;
-            const seen = new Set<string>();
-            submissions.forEach(s => {
-                if (s.assignmentId === a.id) {
-                    // we need per-question submissions; rely on question_submissions endpoint when opening player for detailed stats
-                    // As a lightweight proxy: if there is at least one submission for the assignment per question count threshold.
-                    covered = needed; // fallback: treat as covered when any submission exists
-                }
-            });
-            if (covered >= needed) map.add(a.id);
-        });
-        return map;
-    }, [assignments, submissions]);
-
-    // Auto-open survey only when finished, unsurveyed, fullyAttempted, and eligible
-    useEffect(() => {
-        let cancelled = false;
-        (async () => {
-            // Iterate candidates deterministically; pre-check eligibility via API to avoid flash open+close
-            const newlySurveyed: string[] = [];
-            for (const a of categorized.finished) {
-                if (surveyedAssignments.has(a.id)) continue;
-                if (!fullyAttempted.has(a.id)) continue;
-                try {
-                    const res = await authFetch(`/api/feedback?assignmentId=${encodeURIComponent(a.id)}`);
-                    if (!res.ok) continue;
-                    const data = await res.json().catch(() => null);
-                    if (cancelled) return;
-                    if (data && data.notEligible) {
-                        // Never show for this assignment; mark as surveyed to suppress
-                        newlySurveyed.push(a.id);
-                        continue;
-                    }
-                    // Eligible: open survey for this assignment
-                    setSurveyAssignmentId(a.id);
-                    setSurveyOpen(true);
-                    return;
-                } catch {
-                    // ignore network errors; try next candidate
-                    continue;
-                }
-            }
-            if (newlySurveyed.length) {
-                // Batch update to avoid multiple renders/loops; use functional set to avoid stale closure
-                setSurveyedAssignments(prev => new Set([...prev, ...newlySurveyed]));
-            }
-        })();
-        return () => { cancelled = true; };
-    }, [categorized.finished, surveyedAssignments, fullyAttempted, authFetch]);
-
-    function onSurveyClosed() {
-        if (surveyAssignmentId) {
-            setSurveyedAssignments(new Set([...surveyedAssignments, surveyAssignmentId]));
-        }
-        setSurveyOpen(false);
-        setSurveyAssignmentId(null);
-    }
-
     const nearestDueDays = useMemo(() => {
         const now = Date.now();
         let minDays = Infinity;
@@ -365,7 +292,26 @@ export default function StudentArea({ active }: { active: string }) {
         </Box>
     );
 
-    function openAssignment(aId: string) { setPlayerAssignmentId(aId); setReviewMode(false); }
+    function openAssignment(aId: string) {
+        const current = submissions.find((s) => s.status === 'In Progress' && s.assignmentId && s.assignmentId !== aId);
+        if (current) { setSwitchTo(aId); return; }
+        setPlayerAssignmentId(aId);
+        setReviewMode(false);
+    }
+    async function finishAndSwitch() {
+        const current = submissions.find((s) => s.status === 'In Progress');
+        const next = switchTo;
+        setSwitchTo(null);
+        if (current?.id) {
+            await authFetch('/api/grade-submission', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ submissionId: current.id, async: false }) }).catch(() => undefined);
+        }
+        if (next) {
+            setReviewMode(false);
+            setPlayerAssignmentId(next);
+            goToAssignments();
+        }
+        void refreshSubmissions();
+    }
     // Helper to navigate AppShell to the Assignments page
     function goToAssignments() {
         try {
@@ -374,7 +320,7 @@ export default function StudentArea({ active }: { active: string }) {
     }
     // From dashboard tiles, jump to Assignments page and open the player
     function openFromDashboard(aId?: string, seedSql?: string) {
-        if (aId) setPlayerAssignmentId(aId);
+        if (aId) openAssignment(aId);
         else if (seedSql) { setSql(seedSql); setEditorOpen(true); }
         goToAssignments();
     }
@@ -505,6 +451,17 @@ export default function StudentArea({ active }: { active: string }) {
                 </PageCard>
             )}
 
+            {active === 's-theory' && (
+                <PageCard headerTitle={m.materials.title} headerProps={{ height: 56 }}>
+                    <MaterialsView />
+                </PageCard>
+            )}
+            {active === 's-stats' && (
+                <PageCard headerTitle={m.stats.title} headerProps={{ height: 56 }}>
+                    <StatsView />
+                </PageCard>
+            )}
+
             {/* Profile */}
             {active === 's-profile' && (
                 <PageCard
@@ -518,7 +475,7 @@ export default function StudentArea({ active }: { active: string }) {
             )}
 
             {/* Fallback */}
-            {!['s-dash', 's-assignments', 's-submissions', 's-profile'].includes(active) && (
+            {!['s-dash', 's-assignments', 's-submissions', 's-profile', 's-theory', 's-stats'].includes(active) && (
                 <Typography variant="body2" color="text.secondary">{m.student.pickSidebar}</Typography>
             )}
 
@@ -534,13 +491,21 @@ export default function StudentArea({ active }: { active: string }) {
                 rubric={rubric}
                 onRun={runGrade}
             />
-            <FeedbackSurveyDialog
-                open={surveyOpen}
-                assignmentId={surveyAssignmentId}
-                assignmentTitle={assignments.find(a => a.id === surveyAssignmentId)?.title || null}
-                onClose={onSurveyClosed}
-                authFetch={authFetch}
-            />
+            <Dialog open={!!switchTo} onClose={() => setSwitchTo(null)}>
+                <DialogTitle>{m.switchTest.title}</DialogTitle>
+                <DialogContent>
+                    <Typography variant="body2">
+                        {m.switchTest.body(
+                            assignments.find((a) => a.id === submissions.find((s) => s.status === 'In Progress')?.assignmentId)?.title || '',
+                            assignments.find((a) => a.id === switchTo)?.title || ''
+                        )}
+                    </Typography>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => { const id = submissions.find((s) => s.status === 'In Progress')?.assignmentId; setSwitchTo(null); if (id) { setPlayerAssignmentId(id); setReviewMode(false); goToAssignments(); } }}>{m.switchTest.keep}</Button>
+                    <Button variant="contained" onClick={() => void finishAndSwitch()}>{m.switchTest.finish}</Button>
+                </DialogActions>
+            </Dialog>
         </Box>
     );
 }

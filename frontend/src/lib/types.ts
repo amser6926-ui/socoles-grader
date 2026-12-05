@@ -5,7 +5,7 @@ export interface GradeResponse { grade: number; feedback: string[]; rubric: Rubr
 export interface Instructor { id: string; email: string; name: string; createdAt: string }
 export interface CourseInstance { id: string; ownerId: string; title: string; code: string; term?: string; createdAt: string }
 
-export interface Assignment { id: string; title: string; course: string; difficulty: string; points: number; due: string; tags: string[]; attemptsAllowed: number; timeLimitMinutes?: number; published: boolean; ownerId?: string; courseInstanceId?: string }
+export interface Assignment { id: string; title: string; course: string; difficulty: string; points: number; due: string; tags: string[]; attemptsAllowed: number; timeLimitMinutes?: number; published: boolean; ownerId?: string; courseInstanceId?: string; mode?: 'practice' | 'control' | string; audienceGroups?: string[]; closed?: boolean }
 export interface Question { id: string; title: string; difficulty: string; status: string; attempts: number; maxPoints: number; topic?: string | null; columnSpec?: unknown; dataset?: string; prompt?: string; modelSql?: string; hints?: string; modelQueries?: string[]; initSql?: string; useDefaultGrading?: boolean; gradingOptions?: GradingOptions; ownerId?: string }
 export interface Submission { id: string; student: string; assignmentId: string; date: string; grade: number; status: string; startedAt?: string | null }
 // Lightweight user info used in API responses (avoid exposing token/types)
@@ -31,7 +31,7 @@ export interface AssignmentWithQuestions extends Assignment {
     }>
 }
 
-export interface NewAssignmentPayload { title: string; difficulty: string; points: number; due: string; tags: string[]; attemptsAllowed: number; timeLimitMinutes?: number; published?: boolean; course?: string }
+export interface NewAssignmentPayload { title: string; difficulty: string; points: number; due: string; tags: string[]; attemptsAllowed: number; timeLimitMinutes?: number; published?: boolean; course?: string; mode?: 'practice' | 'control'; audienceGroups?: string[]; closed?: boolean }
 export interface NewSubmissionPayload { student: string; assignment: string; date?: string; grade?: number; status?: string }
 
 // Options used by the instructor BatchGrader before running grading

@@ -4,6 +4,7 @@ import { parseAuthHeader, verifyJwt } from '@/lib/auth';
 import { studentMayUseQuestion } from '@/lib/drawAccess';
 import { activeStudentIdentity } from '@/lib/rosterAccess';
 import { redactQuestionForStudent } from '@/lib/grading';
+import { extractSchema } from '@/lib/sqlSchema';
 
 let initialized = false;
 async function ensureInit() { if (!initialized) { await initSchema(); initialized = true; } }
@@ -35,7 +36,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
             if (!identity) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
             const allowed = await run(() => studentMayUseQuestion(identity.keys, id));
             if (!allowed) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-            return NextResponse.json(redactQuestionForStudent(rows[0] as Record<string, unknown>));
+            const source = rows[0] as Record<string, unknown>;
+            return NextResponse.json({ ...redactQuestionForStudent(source), schema: extractSchema(String(source.initSql || '')) });
         }
         return NextResponse.json(rows[0]);
     } catch (e: unknown) {

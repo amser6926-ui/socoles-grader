@@ -91,14 +91,24 @@ export async function POST(req: NextRequest) {
                 const text = await resp.text().catch(() => '');
                 return NextResponse.json({ error: graderErrorMessage(resp.status, text) }, { status: 502 });
             }
-            let parsed: ParsedGrade = { grade: null, feedback: [], rubric: null };
+            let parsed: ParsedGrade = { grade: null, feedback: [], rubric: null, studentOutput: [], modelOutput: [], studentType: '', modelType: '' };
             try {
                 parsed = parseGraderPayload(await resp.json());
             } catch { /* keep the empty result */ }
             if (parsed.grade === null) {
                 return NextResponse.json({ error: 'The grader returned no score.' }, { status: 502 });
             }
-            return NextResponse.json({ grade: parsed.grade, feedback: parsed.feedback, rubric: parsed.rubric });
+            return NextResponse.json({
+                grade: parsed.grade,
+                feedback: parsed.feedback,
+                rubric: parsed.rubric,
+                resultView: {
+                    studentOutput: parsed.studentOutput,
+                    modelOutput: parsed.modelOutput,
+                    studentType: parsed.studentType,
+                    modelType: parsed.modelType,
+                },
+            });
         });
     } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : 'failed';

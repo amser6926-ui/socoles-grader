@@ -38,6 +38,42 @@ import HeaderOverflowMenu from '@/components/HeaderOverflowMenu';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { m as ru, uiError } from '@/i18n';
 
+function ColleaguesCard() {
+    const { authFetch } = useAuth();
+    const [rows, setRows] = useState<Array<{ id: string; name: string; login: string }>>([]);
+    const [login, setLogin] = useState('');
+    const [note, setNote] = useState('');
+    const load = useCallback(async () => {
+        const res = await authFetch('/api/instructor/colleagues');
+        if (!res.ok) return;
+        const data = await res.json();
+        setRows(Array.isArray(data) ? data : []);
+    }, [authFetch]);
+    useEffect(() => { void load(); }, [load]);
+    return (
+        <Card>
+            <CardHeader title={ru.colleagues.title} subheader={ru.colleagues.help} titleTypographyProps={{ sx: { whiteSpace: 'normal' } }} subheaderTypographyProps={{ sx: { whiteSpace: 'normal' } }} />
+            <CardContent sx={{ display: 'grid', gap: 1 }}>
+                {rows.map((row) => (
+                    <Box key={row.id} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
+                        <Typography variant="body2">{row.name} · {row.login}</Typography>
+                        <Button size="small" onClick={async () => { await authFetch(`/api/instructor/colleagues?id=${encodeURIComponent(row.id)}`, { method: 'DELETE' }); await load(); }}>{ru.colleagues.remove}</Button>
+                    </Box>
+                ))}
+                {!rows.length && <Typography variant="body2" color="text.secondary">{ru.colleagues.empty}</Typography>}
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                    <TextField size="small" label={ru.colleagues.login} value={login} onChange={(e) => setLogin(e.target.value)} />
+                    <Button variant="contained" onClick={async () => {
+                        const res = await authFetch('/api/instructor/colleagues', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login: login.trim() }) });
+                        setNote(res.ok ? ru.colleagues.added : ru.colleagues.missing);
+                        if (res.ok) { setLogin(''); await load(); }
+                    }}>{ru.colleagues.add}</Button>
+                </Box>
+                {note && <Typography variant="caption">{note}</Typography>}
+            </CardContent>
+        </Card>
+    );
+}
 type Settings = {
     courseName: string;
     enrollmentCode: string;
@@ -358,6 +394,9 @@ export default function InstructorSettings() {
                                     </Grid>
                                 </CardContent>
                             </Card>
+                        </Grid>
+                        <Grid size={12}>
+                            <ColleaguesCard />
                         </Grid>
 
                         <Grid size={12}>

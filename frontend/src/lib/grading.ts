@@ -111,6 +111,14 @@ export function studentGraderPayload(args: {
 
 export const STUDENT_HIDDEN_QUESTION_FIELDS = ['modelSql', 'modelQueries', 'initSql', 'gradingOptions'] as const;
 
+function asMatrix(value: unknown): ResultMatrix {
+    if (!Array.isArray(value)) return [];
+    return value
+        .filter((row) => Array.isArray(row))
+        .slice(0, 40)
+        .map((row) => (row as unknown[]).slice(0, 12).map((cell) => String(cell ?? '')));
+}
+
 /** Student question GET must not include the reference solution or init SQL. */
 export function redactQuestionForStudent<T extends Record<string, unknown>>(row: T): T {
     const copy = { ...row };
@@ -131,10 +139,16 @@ export function feedbackForFailedGrade(existing: string[], errorMessage: string)
     return [msg];
 }
 
+export type ResultMatrix = string[][];
+
 export interface ParsedGrade {
     grade: number | null;
     feedback: string[];
     rubric: QuestionRubric | null;
+    studentOutput: ResultMatrix;
+    modelOutput: ResultMatrix;
+    studentType: string;
+    modelType: string;
 }
 
 function parseNum(value: unknown): number {
@@ -168,7 +182,7 @@ function feedbackFrom(value: unknown): string[] {
 /** Read the C++ grader's JSON (an array of result objects, or one object). */
 export function parseGraderPayload(data: unknown): ParsedGrade {
     const source = Array.isArray(data) ? (data[0] as unknown) : data;
-    if (!source || typeof source !== 'object') return { grade: null, feedback: [], rubric: null };
+    if (!source || typeof source !== 'object') return { grade: null, feedback: [], rubric: null, studentOutput: [], modelOutput: [], studentType: '', modelType: '' };
     const row = source as Record<string, unknown>;
     const candidates = [row.Score, row.score, row.Grade, row.grade, row.finalScore, row.final_score];
     const grade = candidates.map(parseNum).find((n) => Number.isFinite(n));
@@ -177,6 +191,10 @@ export function parseGraderPayload(data: unknown): ParsedGrade {
         grade: typeof grade === 'number' ? grade : null,
         feedback: feedbackFrom(raw),
         rubric: rubricFrom(row),
+        studentOutput: asMatrix(row.StudentOutput ?? row.studentOutput),
+        modelOutput: asMatrix(row.ModelOutput ?? row.modelOutput),
+        studentType: String(row.StudentType ?? row.studentType ?? ''),
+        modelType: String(row.ModelType ?? row.modelType ?? ''),
     };
 }
 
