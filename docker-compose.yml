@@ -30,6 +30,7 @@ services:
     volumes:
       - keycloak_data:/opt/keycloak/data
       - ./keycloak/realm-export:/opt/keycloak/data/import:ro
+      - ./keycloak/themes/sqlam:/opt/keycloak/themes/sqlam:ro
     healthcheck:
       test: [ "CMD-SHELL", "bash -lc 'exec 3<>/dev/tcp/localhost/8080 && printf \"GET /realms/master/.well-known/openid-configuration HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && head -n 1 <&3 | grep -q \"200\"'" ]
       interval: 10s
@@ -51,6 +52,7 @@ services:
       KEYCLOAK_INSTRUCTOR_PASSWORD: ${KEYCLOAK_INSTRUCTOR_PASSWORD:-}
     volumes:
       - ./docker/keycloak/ensure-client.sh:/ensure-client.sh:ro
+      - ./keycloak/themes/sqlam/login/messages/messages_ru.properties:/messages_ru.properties:ro
     # Strip CR before bash parses the script. A Windows checkout or a USB copy
     # can leave CRLF in the mounted file; `set -o pipefail` then fails as an invalid option.
     entrypoint:

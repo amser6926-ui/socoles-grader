@@ -27,8 +27,24 @@ fi
   -s internationalizationEnabled=true \
   -s 'supportedLocales=["ru"]' \
   -s defaultLocale=ru \
+  -s loginTheme=sqlam \
+  -s accountTheme=sqlam \
+  -s emailTheme=sqlam \
   -s displayName="Программа для тестирования SQLAM" \
   -s displayNameHtml="Программа для тестирования SQLAM"
+
+# Realm texts override every theme for the Russian locale, including a page
+# that still uses the built-in bundle. This does not reimport the realm.
+loc_args=()
+while IFS= read -r line || [ -n "$line" ]; do
+  line=${line%$'\r'}
+  case "$line" in
+    ''|\#*) continue ;;
+  esac
+  loc_args+=(-s "$line")
+done < /messages_ru.properties
+# POST merges texts. Repeating it does not remove other realm texts or users.
+"$KCADM" create realms/socoles/localization/ru "${loc_args[@]}"
 
 CID=$("$KCADM" get clients -r socoles -q clientId=socoles-frontend --fields id --format csv --noquotes | grep -E '^[0-9a-fA-F-]{36}$' | head -n 1)
 if [ -z "$CID" ]; then
@@ -57,4 +73,4 @@ if [ -n "${KEYCLOAK_INSTRUCTOR_USERNAME:-}" ] && [ -n "${KEYCLOAK_INSTRUCTOR_PAS
   fi
 fi
 
-echo "registration off, login language ru, logout redirects registered, display name: Программа для тестирования SQLAM"
+echo "registration off, login language ru, login field Имя входа, logout redirects registered, display name: Программа для тестирования SQLAM"
