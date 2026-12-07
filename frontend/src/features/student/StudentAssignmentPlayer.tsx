@@ -15,7 +15,6 @@ import GradeDisplay from '@/components/GradeDisplay';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
-import DoneIcon from '@mui/icons-material/Done';
 import type { AssignmentWithQuestions, Rubric, QuestionSubmissionAttempt, QuestionSubmissionDraft } from '@/lib/types';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { DEFAULT_GRADING_OPTIONS } from '@/lib/api';
@@ -928,14 +927,16 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                             action={!previewMode ? <Button size='small' onClick={onClose}>{ru.player.leave}</Button> : undefined}
                         />
                         <CardContent>
-                            <Box sx={{ display: 'flex', gap: 1, justifyContent: 'space-between', mb: 1.25 }}>
+                            <Box sx={{ display: 'flex', gap: 1, justifyContent: 'space-between', alignItems: 'center', mb: 1.25 }}>
                                 <Button size='small' startIcon={<ArrowBackIcon />} disabled={activeIdx === 0} onClick={prev}>{ru.common.previous}</Button>
-                                <Button size='small' endIcon={<ArrowForwardIcon />} disabled={activeIdx === (assignment.questions.length - 1)} onClick={next}>{ru.common.next}</Button>
+                                <Button variant='contained' endIcon={<ArrowForwardIcon />} disabled={activeIdx === (assignment.questions.length - 1)} onClick={next} sx={{ fontWeight: 700, px: 2.5 }}>{ru.common.next}</Button>
                             </Box>
-                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.25 }}>
-                                <Button onClick={runGrade} disabled={grading || !sql.trim() || isLocked || (!unlimitedAttempts && (attemptsLeft ?? 0) <= 0)} startIcon={<PlayArrowIcon />} variant='contained'>{grading ? ru.common.grading : ru.common.run}</Button>
-                                {!previewMode && <Button variant='outlined' startIcon={<DoneIcon />} disabled={submitted || submitting || attemptGate !== 'work'} onClick={submitAnswer}>{submitted ? ru.player.submitted : ru.player.finishTest}</Button>}
-                            </Box>
+                            <Button fullWidth onClick={runGrade} disabled={grading || !sql.trim() || isLocked || (!unlimitedAttempts && (attemptsLeft ?? 0) <= 0)} startIcon={<PlayArrowIcon />} variant='contained'>{grading ? ru.common.grading : ru.common.run}</Button>
+                            {!previewMode && (
+                                <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 0.5 }}>
+                                    <Button size='small' color='inherit' disabled={submitted || submitting || attemptGate !== 'work'} onClick={submitAnswer} sx={{ color: 'text.secondary', fontWeight: 400 }}>{submitted ? ru.player.submitted : ru.player.finishTest}</Button>
+                                </Box>
+                            )}
                             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1.25 }}>
                                 {currentQuestion?.difficulty && <DifficultyChip value={currentQuestion.difficulty} size='small' />}
                                 <Chip size='small' color='primary' label={ru.common.pts(attemptCap)} />
