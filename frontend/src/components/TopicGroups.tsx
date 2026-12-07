@@ -21,7 +21,7 @@ export function TopicGroups<T>({ groups, render, onRename, closedTopics, onToggl
                 const label = group.topic || m.questions.topicNone;
                 const editing = draft === key;
                 return (
-                    <Accordion key={key} defaultExpanded disableGutters>
+                    <Accordion key={key} disableGutters>
                         <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                             {editing ? (
                                 <TextField

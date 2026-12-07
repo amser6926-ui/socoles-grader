@@ -932,6 +932,8 @@ export const m = {
         yourResult: 'Ваш результат',
         referenceResult: 'Эталонный результат',
         wrongType: (expected: string, got: string) => `Недопустимый тип запроса: ожидается ${expected}, получен ${got}.`,
+        wrongTypeTitle: 'Ответ не засчитан',
+        wrongTypeHide: 'Таблицы результата не сравниваются: тип оператора не совпадает с заданием.',
         noRows: 'Строк нет.',
         practice: 'Тренировка',
         control: 'Контроль',

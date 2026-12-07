@@ -63,6 +63,17 @@ export default function ResultPanes({ studentRows, modelRows, studentType, model
     const mismatch = !!(expected && got && expected !== got);
     const dml = ['INSERT', 'UPDATE', 'DELETE'].includes(expected);
     const expectedText = mismatch && dml && got === 'SELECT' ? 'DELETE/INSERT/UPDATE' : expected;
+    if (mismatch) {
+        return (
+            <Card variant="outlined" sx={{ borderColor: 'error.main', borderWidth: 2 }}>
+                <CardHeader title={m.playerExtra.wrongTypeTitle} titleTypographyProps={{ variant: 'subtitle1', color: 'error', fontWeight: 700 }} sx={{ py: 1 }} />
+                <CardContent sx={{ pt: 0 }}>
+                    <Typography variant="body1" color="error" sx={{ fontWeight: 700 }}>{m.playerExtra.wrongType(expectedText, got)}</Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{m.playerExtra.wrongTypeHide}</Typography>
+                </CardContent>
+            </Card>
+        );
+    }
     return (
         <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { md: '1fr 1fr' } }}>
             <Card variant="outlined">
