@@ -885,8 +885,8 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                     <Chip size='small' color='warning' label={ru.player.previewMode} />
                 </Box>
             )}
-            <CardContent sx={{ display: 'grid', gap: 2, gridTemplateColumns: { lg: '1fr 340px' } }}>
-                <Box>
+            <CardContent sx={{ display: 'grid', gap: 2, gridTemplateColumns: { lg: 'minmax(0, 1fr) 360px' } }}>
+                <Box sx={{ minWidth: 0 }}>
                     <Typography variant='subtitle1' sx={{ mb: .5 }}>{currentQuestion?.title}</Typography>
                     {!!questionDetail && (
                         <Box sx={{ mb: 1 }}>
@@ -955,14 +955,6 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                                 {!!submitMsg && <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: .5 }}>{submitMsg}</Typography>}
                                 <GradeDisplay grade={shownPoints} denom={attemptCap || null} label={ru.player.pointScore} />
                             {practiceMode && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: .5 }}>{ru.playerExtra.practice}</Typography>}
-                            <Box sx={{ mt: 1 }}>
-                                <ResultPanes
-                                    studentRows={(selectedAttempt as { resultView?: { studentOutput?: string[][] } } | null)?.resultView?.studentOutput || liveResult?.studentOutput}
-                                    modelRows={(selectedAttempt as { resultView?: { modelOutput?: string[][] } } | null)?.resultView?.modelOutput || liveResult?.modelOutput}
-                                    studentType={(selectedAttempt as { resultView?: { studentType?: string } } | null)?.resultView?.studentType || liveResult?.studentType}
-                                    modelType={(selectedAttempt as { resultView?: { modelType?: string } } | null)?.resultView?.modelType || liveResult?.modelType}
-                                />
-                            </Box>
                             </Box>
                             <Divider sx={{ my: 1.5 }} />
                             <RubricBars rubric={rubric} />
@@ -1024,6 +1016,14 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
                             </Box>
                         </CardContent>
                     </Card>
+                </Box>
+                <Box sx={{ gridColumn: { lg: '1 / -1' }, minWidth: 0 }}>
+                    <ResultPanes
+                        studentRows={(selectedAttempt as { resultView?: { studentOutput?: string[][] } } | null)?.resultView?.studentOutput || liveResult?.studentOutput}
+                        modelRows={(selectedAttempt as { resultView?: { modelOutput?: string[][] } } | null)?.resultView?.modelOutput || liveResult?.modelOutput}
+                        studentType={(selectedAttempt as { resultView?: { studentType?: string } } | null)?.resultView?.studentType || liveResult?.studentType}
+                        modelType={(selectedAttempt as { resultView?: { modelType?: string } } | null)?.resultView?.modelType || liveResult?.modelType}
+                    />
                 </Box>
             </CardContent>
             <CardActions sx={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>

@@ -76,6 +76,7 @@ export default function AppShell() {
     );
 
     const [active, setActive] = useState(combinedItems[0]?.id || (role === 'student' ? 's-dash' : 'i-dash'));
+    const [wideContent, setWideContent] = useState(false);
     const [pendingCount, setPendingCount] = useState<number>(0);
     const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -116,6 +117,15 @@ export default function AppShell() {
         const stored = sessionStorage.getItem('appshell.active');
         if (stored) setActive(stored);
         return () => window.removeEventListener('appshell:navigate', onNavigate as EventListener);
+    }, []);
+
+    useEffect(() => {
+        function onWidth(e: Event) {
+            const wide = Boolean((e as CustomEvent<{ wide?: boolean }>).detail?.wide);
+            setWideContent(wide);
+        }
+        window.addEventListener('appshell:content-width', onWidth as EventListener);
+        return () => window.removeEventListener('appshell:content-width', onWidth as EventListener);
     }, []);
 
     // Get course name for app bar (for instructors)
@@ -398,7 +408,7 @@ export default function AppShell() {
 
             <Box component="main" sx={{ flexGrow: 1 }}>
                 <Toolbar />
-                <Box key={`course-scope:${courseScopeNonce}`} sx={{ maxWidth: 1040, mx: 'auto', px: 3, pt: 2, pb: 5 }}>
+                <Box key={`course-scope:${courseScopeNonce}`} sx={{ maxWidth: wideContent ? 'none' : 1040, mx: wideContent ? 0 : 'auto', width: '100%', boxSizing: 'border-box', px: 3, pt: 2, pb: 5 }}>
                     {role === 'student'
                         ? (user?.evaluator && (active === 'i-reviews' || active === 'i-class' || active === 'i-submissions')
                             ? (active === 'i-reviews' ? <InstructorReviewRequests /> : active === 'i-class' ? <ClassRoster /> : <InstructorArea active="i-submissions" />)

@@ -162,6 +162,14 @@ export default function StudentArea({ active }: { active: string }) {
     const [reviewMode, setReviewMode] = useState(false); // true when viewing a finished submission
     const [switchTo, setSwitchTo] = useState<string | null>(null);
     const { user, authFetch } = useAuth();
+    const takingTest = active === 's-assignments' && !!playerAssignmentId && !reviewMode;
+
+    useEffect(() => {
+        window.dispatchEvent(new CustomEvent('appshell:content-width', { detail: { wide: takingTest } }));
+        return () => {
+            window.dispatchEvent(new CustomEvent('appshell:content-width', { detail: { wide: false } }));
+        };
+    }, [takingTest]);
 
     // Centralized data loader with simple throttling
     const lastLoadRef = useRef<number>(0);
