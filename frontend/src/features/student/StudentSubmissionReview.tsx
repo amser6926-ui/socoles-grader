@@ -242,7 +242,7 @@ export default function StudentSubmissionReview({ assignmentId, onClose }: Revie
                     </Tabs>
                     {tab === 0 && (
                         <Box sx={{ color: 'text.secondary', fontSize: 14 }}>
-                            <SchemaPreview sql={String(questionDetail?.initSql || '')} />
+                            <SchemaPreview tables={questionDetail?.schema} sql={String(questionDetail?.initSql || '')} />
                         </Box>
                     )}
                     {tab === 1 && (

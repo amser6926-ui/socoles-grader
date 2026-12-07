@@ -71,37 +71,45 @@ export default function InstructorSubmissionPlayer({ assignmentId, submission, o
     }, [initialQuestionId, orderedQuestionIds]);
 
 
+    const focusQuestionId = orderedQuestionIds[activeIdx] || '';
     const activeQuestion = useMemo(() => {
-        const qid = orderedQuestionIds[activeIdx];
-        return questions.find(q => q.questionId === qid) || questions[activeIdx] || null;
-    }, [orderedQuestionIds, activeIdx, questions]);
+        if (!focusQuestionId) return questions[activeIdx] || null;
+        return questions.find(q => q.questionId === focusQuestionId) || null;
+    }, [focusQuestionId, activeIdx, questions]);
 
-    // Load question detail for schema/prompt/hints on demand
+    // Load question detail for schema/prompt/hints on demand, even when the cadet left this question blank.
     useEffect(() => {
-        const qid = activeQuestion?.questionId;
+        const qid = focusQuestionId;
         if (!qid || qDetail[qid] || !user?.token) return;
+        let cancelled = false;
         setLoadingQ(m => ({ ...m, [qid]: true }));
         (async () => {
             try {
                 const res = await authFetch(`/api/questions/${qid}`);
                 const d = res.ok ? await res.json() : null;
-                setQDetail(m => ({ ...m, [qid]: d || {} }));
+                if (!cancelled) setQDetail(m => ({ ...m, [qid]: d || {} }));
             } catch { /* ignore */ }
-            finally { setLoadingQ(m => ({ ...m, [qid]: false })); }
+            finally { if (!cancelled) setLoadingQ(m => ({ ...m, [qid]: false })); }
         })();
-    }, [activeQuestion?.questionId, user?.token, authFetch, qDetail]);
+        return () => { cancelled = true; };
+    }, [focusQuestionId, user?.token, authFetch, qDetail]);
 
     // Load attempts automatically when active question changes
     useEffect(() => {
+        const qid = focusQuestionId;
         const q = activeQuestion;
-        if (!q?.id || !user?.token) return;
-        const qid = q.questionId;
-        if (historyMap[qid]?.attempts?.length) {
-            // default to final attempt when switching questions
+        if (!qid || !user?.token) return;
+        if (!q?.id) {
+            setHistoryMap(m => ({ ...m, [qid]: { loading: false, attempts: [] } }));
+            setAttemptTab(0);
+            return;
+        }
+        if (historyMap[qid]?.attempts?.length && !historyMap[qid]?.loading) {
             const len = historyMap[qid].attempts.length;
             setAttemptTab(len ? len - 1 : 0);
             return;
         }
+        let cancelled = false;
         setHistoryMap(m => ({ ...m, [qid]: { ...(m[qid] || { attempts: [] }), loading: true, error: undefined } }));
         (async () => {
             try {
@@ -121,25 +129,27 @@ export default function InstructorSubmissionPlayer({ assignmentId, submission, o
                     questionId: q.questionId,
                     student: q.student,
                 });
+                if (cancelled) return;
                 setHistoryMap(m => ({ ...m, [qid]: { loading: false, attempts } }));
-                // default to final attempt on initial load
                 setAttemptTab(attempts.length ? attempts.length - 1 : 0);
             } catch (e: any) {
+                if (cancelled) return;
                 setHistoryMap(m => ({ ...m, [qid]: { loading: false, attempts: [], error: uiError(e, ru.errors.history) } }));
                 setAttemptTab(0);
             }
         })();
+        return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeQuestion?.id, activeQuestion?.questionId, user?.token, authFetch]);
+    }, [activeQuestion?.id, focusQuestionId, user?.token, authFetch]);
 
     // Derive current attempts for the active question and the selected tab
     const { attemptsSorted, currentAttempt, attemptsLoading } = useMemo(() => {
-        const qid = activeQuestion?.questionId || '';
+        const qid = focusQuestionId;
         const state = historyMap[qid];
         const attempts = state?.attempts ? [...state.attempts].sort((a, b) => a.attempt - b.attempt) : [];
         const idx = Math.min(Math.max(0, attemptTab), Math.max(0, attempts.length - 1));
         return { attemptsSorted: attempts, currentAttempt: attempts[idx] || null, attemptsLoading: !!state?.loading };
-    }, [historyMap, activeQuestion?.questionId, attemptTab]);
+    }, [historyMap, focusQuestionId, attemptTab]);
 
     const total = orderedQuestionIds.length || questions.length || 0;
     const idx = Math.min(Math.max(activeIdx, 0), Math.max(0, total - 1));
@@ -153,13 +163,13 @@ export default function InstructorSubmissionPlayer({ assignmentId, submission, o
             <CardContent sx={{ pt: 0, display: 'grid', gap: 2, gridTemplateColumns: { lg: '1fr 340px' } }}>
                 {/* meta moved to CardHeader subheader */}
                 <Box>
-                    <Typography variant='subtitle2' sx={{ mb: .5, whiteSpace: 'normal' }}>{activeQuestion?.title || activeQuestion?.questionId}</Typography>
+                    <Typography variant='subtitle2' sx={{ mb: .5, whiteSpace: 'normal' }}>{activeQuestion?.title || assignment?.questions?.find(q => q.id === focusQuestionId)?.title || focusQuestionId}</Typography>
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1 }}>
                         {(() => {
                             const meta = assignment?.questions?.find(q => q.id === (activeQuestion as any)?.questionId);
                             return (
                                 <>
-                                    {!!(meta?.difficulty || activeQuestion?.status) && <DifficultyChip value={meta?.difficulty || activeQuestion?.status} />}
+                                    {!!(meta?.difficulty || activeQuestion?.status) && <DifficultyChip value={meta?.difficulty || activeQuestion?.status || ''} />}
                                     <Chip size='small' variant='outlined' label={ru.common.pts(meta?.pointsOverride != null ? meta.pointsOverride : meta?.maxPoints || '—')} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />
                                 </>
                             );
@@ -168,7 +178,7 @@ export default function InstructorSubmissionPlayer({ assignmentId, submission, o
                         {((currentAttempt as any)?.manual || currentAttempt?.status === 'Manual') && <Chip size='small' color='secondary' label={ru.player.manualOverride} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal' } }} />}
                     </Box>
                     {(() => {
-                        const qid = activeQuestion?.questionId || '';
+                        const qid = focusQuestionId;
                         const detail = qDetail[qid] || {};
                         const loading = !!loadingQ[qid];
                         return (
@@ -193,7 +203,7 @@ export default function InstructorSubmissionPlayer({ assignmentId, submission, o
                     </Tabs>
                     {tab === 0 && (
                         <Box sx={{ color: 'text.secondary', fontSize: 14 }}>
-                            <SchemaPreview sql={String((qDetail[activeQuestion?.questionId || ''] || {}).initSql || '')} />
+                            <SchemaPreview tables={(qDetail[focusQuestionId] || {}).schema} sql={String((qDetail[focusQuestionId] || {}).initSql || '')} />
                         </Box>
                     )}
                     {tab === 1 && (
@@ -228,11 +238,12 @@ export default function InstructorSubmissionPlayer({ assignmentId, submission, o
                             <Box>
                                 <Typography variant='body2' color='text.secondary' sx={{ mb: 1 }}>{ru.common.attempts}</Typography>
                                 {(() => {
-                                    const qid = activeQuestion?.questionId || '';
+                                    const qid = focusQuestionId;
                                     const state = historyMap[qid];
-                                    if (!state || state.loading) {
+                                    if (state?.loading) {
                                         return <Typography variant='caption' color='text.secondary' sx={{ display: 'inline-flex', alignItems: 'center', gap: .75 }}><CircularProgress size={12} /> {ru.common.loading}</Typography>;
                                     }
+                                    if (state?.error) return <Typography variant='caption' color='error'>{state.error}</Typography>;
                                     const attempts = [...(state.attempts || [])].sort((a, b) => a.attempt - b.attempt);
                                     if (!attempts.length) return <Typography variant='caption' color='text.secondary'>{ru.player.noAttempts}</Typography>;
                                     const current = attempts[Math.min(Math.max(0, attemptTab), attempts.length - 1)];

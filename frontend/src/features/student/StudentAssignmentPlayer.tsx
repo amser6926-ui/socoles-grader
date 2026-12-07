@@ -45,7 +45,7 @@ export default function StudentAssignmentPlayer({ assignmentId, onClose, onSubmi
     const [feedback, setFeedback] = useState<string[]>([]);
     const [rubric, setRubric] = useState<Rubric>({ syntax: 0, semantics: 0, results: 0 });
     const [tab, setTab] = useState(1); // 0 schema,1 editor
-    const [questionDetail, setQuestionDetail] = useState<Partial<{ prompt: string; hints?: string; columnSpec?: unknown; modelQueries?: string[]; modelSql?: string; initSql?: string; schema?: { name: string; columns: { name: string; pk: boolean }[] }[]; useDefaultGrading?: boolean; gradingOptions?: any }> | null>(null);
+    const [questionDetail, setQuestionDetail] = useState<Partial<{ prompt: string; hints?: string; columnSpec?: unknown; modelQueries?: string[]; modelSql?: string; initSql?: string; schema?: { name: string; columns: { name: string; pk: boolean }[]; rows?: string[][] }[]; useDefaultGrading?: boolean; gradingOptions?: any }> | null>(null);
     const [liveResult, setLiveResult] = useState<{ studentOutput?: string[][]; modelOutput?: string[][]; studentType?: string; modelType?: string } | null>(null);
     const [qLoading, setQLoading] = useState(false);
     const { user, authFetch } = useAuth();

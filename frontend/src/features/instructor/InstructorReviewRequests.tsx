@@ -12,11 +12,11 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import InstructorSubmissionPlayer from '@/features/instructor/InstructorSubmissionPlayer';
 import { m as ru, statusLabel, formatDateTimeDDMMYYYYHHmm, uiError } from '@/i18n';
-import { parseLocaleNumber } from '@/lib/localeNumber';
+import { parseLocaleNumber, storedGradeFromPoints } from '@/lib/localeNumber';
 
 interface ReviewReq { id: string; assignmentId: string; questionId: string; submissionId: string; student: string; comment: string; status: string; createdAt: string; updatedAt: string; instructorReply?: string | null; replyAt?: string | null; }
 interface AssignmentLite { id: string; title: string; }
-interface QuestionLite { id: string; title: string; assignmentId?: string; }
+interface QuestionLite { id: string; title: string; assignmentId?: string; maxPoints?: number; pointsOverride?: number | null }
 
 export default function InstructorReviewRequests() {
     const { authFetch } = useAuth();
@@ -40,6 +40,7 @@ export default function InstructorReviewRequests() {
     const [savingManual, setSavingManual] = useState(false);
     const [saveSuccess, setSaveSuccess] = useState(false);
     const [manualError, setManualError] = useState('');
+    const [manualOpen, setManualOpen] = useState(true);
     const [playerKey, setPlayerKey] = useState(0);
     const [groups, setGroups] = useState<Record<string, string>>({});
     // polling refs
@@ -57,7 +58,7 @@ export default function InstructorReviewRequests() {
             let aData: any[] = []; if (aRes.ok) aData = await aRes.json();
             let rData: any[] = []; if (rRes.ok) rData = await rRes.json();
             const as: AssignmentLite[] = aData.map(a => ({ id: a.id, title: a.title }));
-            const qs: QuestionLite[] = aData.flatMap(a => (a.questions || []).map((q: any) => ({ id: q.id, title: q.title, assignmentId: a.id })));
+            const qs: QuestionLite[] = aData.flatMap(a => (a.questions || []).map((q: any) => ({ id: q.id, title: q.title, assignmentId: a.id, maxPoints: q.maxPoints, pointsOverride: q.pointsOverride })));
             setAssignments(as); setQuestions(qs);
             setRequests(rData || []);
             if (rosterRes.ok) {
@@ -120,36 +121,40 @@ export default function InstructorReviewRequests() {
 
     async function saveManualRegrade() {
         if (!activeRequest || !activeSubmission) return;
-        const q = (activeSubmission.questions || []).find((q: any) => q.questionId === activeRequest.questionId);
-        if (!q?.id) return;
-        const entered = parseLocaleNumber(manualGrade);
-        const maxPoints = Number(q.maxPoints || q.pointsOverride || 0);
-        if (!Number.isFinite(entered) || entered < 0) { setManualError(ru.reviews.badGrade); return; }
-        const gradeNum = maxPoints > 0 ? Math.min(1, entered / maxPoints) : (entered <= 1 ? entered : NaN);
-        if (!Number.isFinite(gradeNum)) { setManualError(ru.reviews.badGrade); return; }
+        const existing = (activeSubmission.questions || []).find((item: { questionId?: string; id?: string; maxPoints?: number; pointsOverride?: number | null; sql?: string }) => item.questionId === activeRequest.questionId);
+        const bank = questions.find((item) => item.id === activeRequest.questionId);
+        const maxPoints = Number(existing?.maxPoints || existing?.pointsOverride || bank?.pointsOverride || bank?.maxPoints || 0);
+        const gradeNum = storedGradeFromPoints(parseLocaleNumber(manualGrade), maxPoints);
+        if (gradeNum == null) { setManualError(ru.reviews.badGrade); return; }
         setManualError('');
         setSavingManual(true);
         try {
-            const res = await authFetch('/api/question-submissions', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: q.id, grade: gradeNum, feedback: manualFeedback.split(/\n+/).map(f => f.trim()).filter(Boolean), status: 'Manual', incrementAttempt: true }) });
-            if (res.ok) {
-                // refresh question submissions for submission so player sees latest
-                const qsRes = await authFetch(`/api/question-submissions?submissionId=${activeRequest.submissionId}`);
-                if (qsRes.ok) {
-                    const qs = await qsRes.json();
-                    setActiveSubmission((s: any) => s ? { ...s, questions: qs } : s);
-                }
-                // Clear inputs
-                setManualFeedback('');
-                // keep grade to maybe apply again
-                // Show success feedback and temporarily disable button
-                setSaveSuccess(true);
-                setPlayerKey((n) => n + 1);
-                setTimeout(() => setSaveSuccess(false), 2500);
+            const feedback = manualFeedback.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+            const res = existing?.id
+                ? await authFetch('/api/question-submissions', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: existing.id, grade: gradeNum, feedback, status: 'Manual', incrementAttempt: true }) })
+                : await authFetch('/api/question-submissions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ submissionId: activeRequest.submissionId, assignmentId: activeRequest.assignmentId, questionId: activeRequest.questionId, student: activeSubmission.student, sql: existing?.sql || '', grade: gradeNum, feedback, status: 'Manual', incrementAttempt: true }) });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                setManualError(uiError((err as { error?: string })?.error || '', ru.reviews.badGrade));
+                return;
             }
+            const qsRes = await authFetch(`/api/question-submissions?submissionId=${activeRequest.submissionId}`);
+            if (qsRes.ok) {
+                const qs = await qsRes.json();
+                setActiveSubmission((s: any) => s ? { ...s, questions: qs } : s);
+            }
+            setManualFeedback('');
+            setManualGrade('');
+            setManualOpen(false);
+            setSaveSuccess(true);
+            setPlayerKey((n) => n + 1);
         } finally { setSavingManual(false); }
     }
 
     async function openRequest(r: ReviewReq) {
+        setManualOpen(true);
+        setSaveSuccess(false);
+        setManualError('');
         setActiveRequest(r); setActiveSubmission(null); setFetchingSubmission(true);
         setMessages([]); setMsgDraft('');
         try {
@@ -307,7 +312,7 @@ export default function InstructorReviewRequests() {
                                 onClose={() => { setActiveRequest(null); setActiveSubmission(null); }}
                             />
                         )}
-                        {activeSubmission && (
+                        {activeSubmission && manualOpen && (
                             <Card variant='outlined' sx={{ p: 1.25, display: 'grid', gap: .75 }}>
                                 <Typography variant='subtitle2' sx={{ whiteSpace: 'normal' }}>{ru.reviews.manual}</Typography>
                                 <Typography variant='caption' color='text.secondary' sx={{ whiteSpace: 'normal' }}>{ru.reviews.manualHelp}</Typography>
@@ -325,6 +330,12 @@ export default function InstructorReviewRequests() {
                                     {!!manualError && <Typography variant='caption' color='error'>{manualError}</Typography>}
                                 </Box>
                             </Card>
+                        )}
+                        {activeSubmission && !manualOpen && (
+                            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+                                <Typography variant='body2' color='success.main'>{ru.reviews.savedNote}</Typography>
+                                <Button size='small' onClick={() => { setManualOpen(true); setSaveSuccess(false); }}>{ru.reviews.changeGrade}</Button>
+                            </Box>
                         )}
                         {!fetchingSubmission && !activeSubmission && <Typography variant='caption' color='text.secondary'>{ru.reviews.notFound}</Typography>}
                     </Box>
